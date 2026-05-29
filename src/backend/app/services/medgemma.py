@@ -15,7 +15,7 @@ import json
 import logging
 from typing import Any, Optional, Type, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.config import settings
 
@@ -61,6 +61,12 @@ class MedGemmaService:
         self._api_key = api_key if api_key is not None else settings.medgemma_api_key
         self._model_id = model_id if model_id is not None else settings.medgemma_model_id
         self._mode = "api" if self._base_url else "local"
+        # Diagnostics from the most recent generate() call:
+        #   _last_finish_reason: the API finish_reason ("stop", "length", ...)
+        #   _last_was_repaired:  True if generate_structured had to repair truncated JSON
+        # Callers (e.g. synthesis) read these to caveat a possibly-incomplete result.
+        self._last_finish_reason: Optional[str] = None
+        self._last_was_repaired: bool = False
 
     async def _get_client(self):
         """Lazy-initialize the API client."""
@@ -70,6 +76,10 @@ class MedGemmaService:
                 self._client = AsyncOpenAI(
                     api_key=self._api_key or "not-needed",
                     base_url=self._base_url or "http://localhost:8000/v1",
+                    # Bound each request; max_retries=0 so the SDK does not compound
+                    # with our own exponential-backoff retry loop in _generate_api.
+                    timeout=settings.medgemma_request_timeout_seconds,
+                    max_retries=0,
                 )
             except ImportError:
                 raise RuntimeError(
@@ -162,6 +172,7 @@ class MedGemmaService:
             Generated text response
         """
         max_tokens = max_tokens or settings.medgemma_max_tokens
+        self._last_finish_reason = None
 
         if self._mode == "api":
             return await self._generate_api(prompt, system_prompt, max_tokens, temperature)
@@ -201,18 +212,30 @@ class MedGemmaService:
         )
 
         last_error: Optional[Exception] = None
+        self._last_was_repaired = False
         for attempt in range(2):  # attempt 0 = first try, attempt 1 = retry
             raw = await self.generate(structured_prompt, system_prompt, max_tokens, temperature)
             json_str = self._extract_json(raw)
 
-            # Try parsing as-is first, then try repairing truncated JSON
-            for candidate in (json_str, self._repair_truncated_json(json_str)):
-                if candidate is None:
-                    continue
+            # Try parsing as-is first.
+            try:
+                return response_model.model_validate(json.loads(json_str))
+            except (json.JSONDecodeError, ValidationError) as e:
+                last_error = e
+
+            # Fall back to repairing truncated JSON; if that succeeds, flag the
+            # result as possibly-incomplete so callers can caveat it.
+            repaired = self._repair_truncated_json(json_str)
+            if repaired is not None and repaired != json_str:
                 try:
-                    data = json.loads(candidate)
-                    return response_model.model_validate(data)
-                except (json.JSONDecodeError, Exception) as e:
+                    result = response_model.model_validate(json.loads(repaired))
+                    self._last_was_repaired = True
+                    logger.warning(
+                        f"{response_model.__name__} parsed only after truncated-JSON "
+                        f"repair (finish_reason={self._last_finish_reason}); may be incomplete."
+                    )
+                    return result
+                except (json.JSONDecodeError, ValidationError) as e:
                     last_error = e
 
             if settings.privacy_mode:
@@ -264,7 +287,7 @@ class MedGemmaService:
                     max_tokens=max_tokens,
                     temperature=temperature,
                 )
-                return response.choices[0].message.content
+                return self._extract_content(response)
             except Exception as e:
                 error_str = str(e).lower()
                 last_error = e
@@ -282,7 +305,7 @@ class MedGemmaService:
                             max_tokens=max_tokens,
                             temperature=temperature,
                         )
-                        return response.choices[0].message.content
+                        return self._extract_content(response)
                     except Exception as e2:
                         last_error = e2
                         error_str = str(e2).lower()
@@ -307,6 +330,28 @@ class MedGemmaService:
                 break
 
         raise last_error
+
+    def _extract_content(self, response) -> str:
+        """Pull the text content from an OpenAI-compatible response, guarding the
+        empty/None cases and recording finish_reason for truncation detection.
+
+        Raises ValueError (which the retry loop and graceful-degradation paths
+        already handle) instead of leaking IndexError/TypeError downstream.
+        """
+        choices = getattr(response, "choices", None)
+        if not choices:
+            raise ValueError("MedGemma returned no choices")
+        choice = choices[0]
+        self._last_finish_reason = getattr(choice, "finish_reason", None)
+        content = getattr(getattr(choice, "message", None), "content", None)
+        if content is None:
+            raise ValueError("MedGemma returned empty content (content=None)")
+        if self._last_finish_reason == "length":
+            logger.warning(
+                "MedGemma response was truncated (finish_reason='length'); "
+                "output may be incomplete."
+            )
+        return content
 
     async def _generate_local(
         self, prompt: str, system_prompt: Optional[str], max_tokens: int, temperature: float

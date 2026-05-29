@@ -1,12 +1,16 @@
 """
-MedQA-5 (5-option) dataset fetcher and validation harness.
+MedQA-5 dataset fetcher and validation harness.
 
-Same USMLE questions as MedQA but with 5 answer options (A-E) instead of 4,
-making it a harder benchmark. Evaluates the CDS pipeline's diagnostic accuracy
-against a more challenging multiple-choice format.
+NOTE / KNOWN LIMITATION: despite the "-5" name, the data sources wired below are
+the 4-option MedQA set (GBaker/MedQA-USMLE-4-options[-hf]). A genuine 5-option
+USMLE set is not currently available, so this harness presently evaluates the
+SAME questions as harness_medqa.py with 4 options (random baseline = 0.25, not
+0.20). It is therefore excluded from --all to avoid double-counting MedQA, and
+should not be cited as a distinct, harder benchmark until a true 5-option source
+(with a per-case option-count assertion) is wired in.
 
-Source: https://huggingface.co/datasets/GBaker/MedQA-USMLE-4-options (5-opt variant)
-Format: JSONL with {question, options: {A, B, C, D, E}, answer_idx, answer}
+Source: https://huggingface.co/datasets/GBaker/MedQA-USMLE-4-options
+Format: JSONL with {question, options: {A, B, C, D}, answer_idx, answer}
 
 Metrics:
   - mcq_accuracy: LLM selects correct MCQ option (A-E)
@@ -68,10 +72,10 @@ MEDQA5_JSONL_URL = "https://huggingface.co/datasets/GBaker/MedQA-USMLE-4-options
 
 async def fetch_medqa5(max_cases: int = 50, seed: int = 42) -> List[ValidationCase]:
     """
-    Download MedQA 5-option test set and convert to ValidationCase objects.
+    Download the MedQA test set and convert to ValidationCase objects.
 
-    The 5-option format adds one additional distractor per question,
-    making MCQ selection harder (20% chance vs 25% random baseline).
+    NOTE: the wired source is the 4-option MedQA set (random baseline 0.25); a
+    genuine 5-option variant is not currently available (see module docstring).
 
     Args:
         max_cases: Maximum number of cases to sample
@@ -572,7 +576,9 @@ async def validate_medqa5(
 
     times = [r.pipeline_time_ms for r in results if r.success]
     metrics["avg_pipeline_time_ms"] = sum(times) / len(times) if times else 0
-    metrics["random_baseline"] = 0.20  # 1/5 for 5-option
+    # NOTE: the wired source is the 4-option MedQA set (a genuine 5-option set is
+    # not currently available), so the true random baseline is 1/4 = 0.25, not 0.20.
+    metrics["random_baseline"] = 0.25
 
     # Stratified by question type
     by_type: dict = {}

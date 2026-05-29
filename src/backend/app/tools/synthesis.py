@@ -143,6 +143,24 @@ class SynthesisTool:
             "be verified by a qualified clinician before acting on them."
         )
 
+        # Surface a drug-interaction-screening-unavailable caveat deterministically,
+        # so an unreachable interaction database is never presented as a clean result.
+        if drug_interactions is not None and not drug_interactions.interaction_db_available:
+            report.caveats.append(
+                "Automated drug-interaction screening was UNAVAILABLE for this case — "
+                "drug-drug interactions were NOT reliably checked and must be verified "
+                "manually before acting on any medication recommendation."
+            )
+
+        # If the synthesis response was truncated (token limit) and reconstructed,
+        # warn that the report may be incomplete rather than presenting it as final.
+        if self.medgemma._last_was_repaired or self.medgemma._last_finish_reason == "length":
+            report.caveats.append(
+                "This report may be INCOMPLETE — the model response was truncated "
+                "(token limit reached) and partially reconstructed. Review carefully "
+                "or regenerate before relying on it."
+            )
+
         # Ensure detected conflicts are always surfaced even if LLM doesn't
         # populate the conflicts field in its structured output
         if conflict_detection and conflict_detection.conflicts:
@@ -201,13 +219,23 @@ class SynthesisTool:
     def _format_interactions(interactions: Optional[DrugInteractionResult]) -> str:
         if not interactions:
             return "Drug interaction check not performed"
-        if not interactions.interactions_found:
-            return f"No interactions found among {len(interactions.medications_checked)} medications checked"
-        parts = [f"Checked {len(interactions.medications_checked)} medications:"]
-        for ix in interactions.interactions_found:
+        parts = []
+        if not interactions.interaction_db_available:
             parts.append(
-                f"  ⚠ {ix.drug_a} + {ix.drug_b} [{ix.severity.value.upper()}]: {ix.description}"
+                "⚠ Automated interaction database UNAVAILABLE — interactions were NOT "
+                "reliably screened; manual verification required."
             )
+        if not interactions.interactions_found:
+            parts.append(
+                f"No interactions returned among {len(interactions.medications_checked)} "
+                f"medications checked"
+            )
+        else:
+            parts.append(f"Checked {len(interactions.medications_checked)} medications:")
+            for ix in interactions.interactions_found:
+                parts.append(
+                    f"  ⚠ {ix.drug_a} + {ix.drug_b} [{ix.severity.value.upper()}]: {ix.description}"
+                )
         if interactions.warnings:
             parts.append("Warnings: " + "; ".join(interactions.warnings))
         return "\n".join(parts)

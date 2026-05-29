@@ -292,7 +292,10 @@ async def run_all_validations(
         print("  REGRESSION: Known failure case tests")
         print("=" * 60)
 
-        passed, total, failures = await run_regression_suite()
+        reg_results, reg_summary = await run_regression_suite()
+        passed = reg_summary.successful_cases
+        total = reg_summary.total_cases
+        failures = [r.case_id for r in reg_results if not r.passed]
         print(f"\n  Regression: {passed}/{total} passed")
         if failures:
             for f in failures:
@@ -418,7 +421,7 @@ def _save_combined_report(results: dict, total_duration: float):
             "run_duration_sec": summary.run_duration_sec,
         }
 
-    path.write_text(json.dumps(combined, indent=2, default=str))
+    path.write_text(json.dumps(combined, indent=2, default=str), encoding="utf-8")
     print(f"\n  Combined report saved to: {path}")
 
 
@@ -478,7 +481,11 @@ Examples:
         args.all = True
 
     run_medqa = args.all or args.medqa
-    run_medqa5 = args.all or args.medqa5
+    # MedQA-5 currently uses the SAME 4-option questions as MedQA (see
+    # harness_medqa5 docstring), so it is NOT auto-run under --all to avoid
+    # double-counting the same cases in the combined totals. Run it explicitly
+    # with --medqa5 if desired.
+    run_medqa5 = args.medqa5
     run_mtsamples = args.all or args.mtsamples
     run_pmc = args.all or args.pmc
     run_medmcqa = args.all or args.medmcqa
@@ -509,6 +516,14 @@ Examples:
     print(f"  Guidelines:    {'Yes' if not args.no_guidelines else 'No'}")
     print(f"  Resume:        {'Yes' if args.resume else 'No'}")
     print(f"  Fetch only:    {'Yes' if args.fetch_only else 'No'}")
+
+    if args.resume:
+        print(
+            "\n  WARNING: --resume skips cases by positional case_id (e.g. medqa_0007). "
+            "It is ONLY valid when --seed AND --max-cases match the original run; "
+            "changing either will silently mark different questions as complete and "
+            "corrupt the metrics. Clear validation/results/*_checkpoint.jsonl if unsure."
+        )
 
     asyncio.run(run_all_validations(
         run_medqa=run_medqa,

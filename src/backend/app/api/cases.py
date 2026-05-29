@@ -8,9 +8,10 @@ import time
 import uuid
 from typing import Dict
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.agent.orchestrator import Orchestrator
+from app.api.deps import require_admin
 from app.config import settings
 from app.models.schemas import (
     AgentState,
@@ -49,8 +50,10 @@ async def submit_case(case: CaseSubmission):
     """
     orchestrator = Orchestrator()
 
-    # Generate a case_id upfront so we can return it immediately
-    case_id = str(uuid.uuid4())[:8]
+    # Full UUID — an unguessable capability token. Retrieval via GET /api/cases/{id}
+    # requires possession of this id (the enumerable list endpoint is admin-gated),
+    # so a truncated id must NOT be used.
+    case_id = str(uuid.uuid4())
 
     async def _run_pipeline():
         async for _step in orchestrator.run(case):
@@ -95,9 +98,13 @@ async def get_case(case_id: str):
     )
 
 
-@router.get("/", response_model=list[str])
+@router.get("/", response_model=list[str], dependencies=[Depends(require_admin)])
 async def list_cases():
-    """List all case IDs."""
+    """List all case IDs (developer-only — gated behind the admin API key).
+
+    Enumerating case IDs would let a caller harvest other users' case results,
+    so this is never exposed without an admin key.
+    """
     if settings.privacy_mode:
         raise HTTPException(status_code=403, detail="Case listing is disabled in privacy mode")
     _evict_expired_cases()

@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime
 from typing import AsyncGenerator, Callable, Optional
 
+from app.config import settings
 from app.models.schemas import (
     AgentState,
     AgentStep,
@@ -126,7 +127,8 @@ class Orchestrator:
         If a critical step (parse, reason) fails, subsequent dependent
         steps are marked as SKIPPED to avoid cascading errors.
         """
-        case_id = str(uuid.uuid4())[:8]
+        # Full UUID — used as an unguessable capability token for case retrieval.
+        case_id = str(uuid.uuid4())
         steps = self._create_steps(case)
 
         self._state = AgentState(
@@ -226,8 +228,13 @@ class Orchestrator:
         start = time.monotonic()
 
         try:
-            await fn(*args)
+            # Hard wall-clock cap so a hung MedGemma call fails THIS step gracefully
+            # rather than stalling the whole pipeline (covers REST/WS/MCP/FHIR paths).
+            await asyncio.wait_for(fn(*args), timeout=settings.agent_step_timeout_seconds)
             step.status = AgentStepStatus.COMPLETED
+        except asyncio.TimeoutError:
+            step.status = AgentStepStatus.FAILED
+            step.error = f"Step timed out after {settings.agent_step_timeout_seconds}s"
         except Exception as e:
             step.status = AgentStepStatus.FAILED
             step.error = str(e)
@@ -286,7 +293,13 @@ class Orchestrator:
         self._state.drug_interactions = result
 
         step = self._get_step("drugs")
-        step.output_summary = f"{len(result.interactions_found)} interactions found"
+        if not result.interaction_db_available:
+            step.output_summary = (
+                f"{len(result.interactions_found)} potential signal(s) — "
+                f"⚠ automated interaction database unavailable; manual review required"
+            )
+        else:
+            step.output_summary = f"{len(result.interactions_found)} interactions found"
 
     async def _step_guidelines(self):
         """Step 4: Retrieve relevant clinical guidelines via RAG."""

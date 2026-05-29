@@ -6,16 +6,25 @@ from __future__ import annotations
 
 import json
 import logging
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+
+from app.api.deps import require_admin
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-FEEDBACK_FILE = Path("/tmp/cds_feedback.jsonl")
+
+def _feedback_path() -> Path:
+    """Resolve the feedback file path (configurable; cross-platform default)."""
+    if settings.feedback_file:
+        return Path(settings.feedback_file)
+    return Path(tempfile.gettempdir()) / "cds_feedback.jsonl"
 
 
 class FeedbackSubmission(BaseModel):
@@ -26,10 +35,12 @@ class FeedbackSubmission(BaseModel):
 
 
 @router.post("/api/feedback")
-async def submit_feedback(feedback: FeedbackSubmission, request: Request):
-    """Save user feedback to a JSONL file."""
-    from app.config import settings
+async def submit_feedback(feedback: FeedbackSubmission):
+    """Save user feedback to a JSONL file.
 
+    The client IP is intentionally NOT captured — it is personal data that was
+    previously readable via the unauthenticated GET endpoint.
+    """
     entry = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "message": feedback.message,
@@ -38,12 +49,8 @@ async def submit_feedback(feedback: FeedbackSubmission, request: Request):
         "user_agent": feedback.user_agent,
     }
 
-    # Only capture client IP when not in privacy mode
-    if not settings.privacy_mode:
-        entry["client_ip"] = request.client.host if request.client else None
-
     try:
-        with open(FEEDBACK_FILE, "a", encoding="utf-8") as f:
+        with open(_feedback_path(), "a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
         if settings.privacy_mode:
             logger.info("Feedback saved (content redacted — privacy mode)")
@@ -56,20 +63,16 @@ async def submit_feedback(feedback: FeedbackSubmission, request: Request):
     return {"status": "ok", "message": "Thank you for your feedback!"}
 
 
-@router.get("/api/feedback")
+@router.get("/api/feedback", dependencies=[Depends(require_admin)])
 async def list_feedback():
-    """List all feedback (for the developer)."""
-    from app.config import settings
-
-    if settings.privacy_mode:
-        return {"feedback": [], "count": 0, "message": "Feedback listing is disabled in privacy mode"}
-
-    if not FEEDBACK_FILE.exists():
+    """List all feedback (developer-only — gated behind the admin API key)."""
+    feedback_file = _feedback_path()
+    if not feedback_file.exists():
         return {"feedback": [], "count": 0}
 
     entries = []
     try:
-        with open(FEEDBACK_FILE, "r", encoding="utf-8") as f:
+        with open(feedback_file, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line:

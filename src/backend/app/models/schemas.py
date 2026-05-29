@@ -188,6 +188,14 @@ class DrugInteractionResult(BaseModel):
     interactions_found: List[DrugInteraction] = Field(default_factory=list)
     medications_checked: List[str] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
+    interaction_db_available: bool = Field(
+        True,
+        description=(
+            "False when the automated interaction database (RxNorm/NLM) could not be "
+            "reached, so an empty interactions_found list must NOT be read as 'no "
+            "interactions' — manual verification is required."
+        ),
+    )
 
 
 # ──────────────────────────────────────────────

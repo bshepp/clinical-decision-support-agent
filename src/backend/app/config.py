@@ -18,6 +18,15 @@ class Settings(BaseSettings):
     privacy_mode: bool = False
     case_ttl_seconds: int = 300  # TTL for in-memory cases when privacy_mode=True
 
+    # Admin API key gating the developer-only read endpoints (feedback listing,
+    # case listing). Empty (default) DISABLES those endpoints entirely so they
+    # are never exposed on a public deployment without explicit opt-in.
+    admin_api_key: str = ""
+
+    # Where user feedback is persisted. Empty -> a cross-platform temp-dir default
+    # (see app/api/feedback.py). Override for durable storage in a clinical install.
+    feedback_file: str = ""
+
     # CORS
     cors_origins: List[str] = [
         "http://localhost:3000",
@@ -36,6 +45,9 @@ class Settings(BaseSettings):
     medgemma_base_url: str = ""  # For API-based access
     medgemma_device: str = "auto"  # "cpu", "cuda", "auto"
     medgemma_max_tokens: int = 4096
+    # Per-call HTTP timeout (seconds) on the OpenAI-compatible client. Bounds a
+    # single hung LLM request; combined with max_retries=0 it avoids unbounded waits.
+    medgemma_request_timeout_seconds: float = 120.0
 
     # External APIs
     openfda_api_key: str = ""  # Optional, increases rate limits
@@ -53,6 +65,9 @@ class Settings(BaseSettings):
     # Wall-clock timeout for the orchestrator pipeline (used by validation harness).
     # Observed baseline: ~75–90s; allow headroom for cold-start + complex cases.
     agent_timeout_seconds: int = 180
+    # Hard per-step wall-clock cap (seconds) enforced by the orchestrator so a hung
+    # MedGemma endpoint can't stall production REST/WS/MCP/FHIR requests indefinitely.
+    agent_step_timeout_seconds: int = 150
     agent_max_steps: int = 10
     default_include_drug_check: bool = True
     default_include_guidelines: bool = True

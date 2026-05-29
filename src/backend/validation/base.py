@@ -179,8 +179,14 @@ def fuzzy_match(candidate: str, target: str, threshold: float = 0.6) -> bool:
     if not t_norm:
         return False
 
-    # 1. Substring containment (either direction)
-    if t_norm in c_norm or c_norm in t_norm:
+    # 1. Whole-word / phrase containment of the target within the candidate.
+    #    Word boundaries prevent spurious matches like 'MI' in 'adMInister' or
+    #    'No' in 'Now'. Require >= 3 non-space chars so 1-2 char targets ('A',
+    #    'MI', 'No') fall through to the token-level checks below rather than
+    #    matching any stray occurrence. Reverse containment (candidate inside
+    #    target) is intentionally dropped — it was a major source of inflation.
+    t_compact = t_norm.replace(" ", "")
+    if len(t_compact) >= 3 and re.search(rf"\b{re.escape(t_norm)}\b", c_norm):
         return True
 
     # 2. All content tokens of target present in candidate
@@ -238,7 +244,7 @@ def diagnosis_in_differential(
         " ".join(a.action for a in report.suggested_next_steps),
         " ".join(dx.reasoning for dx in report.differential_diagnosis),
     ])
-    if fuzzy_match(full_text, target_diagnosis, threshold=0.3):
+    if fuzzy_match(full_text, target_diagnosis, threshold=0.6):
         return True, len(diagnoses), "fulltext"
 
     return False, -1, "not_found"
@@ -592,7 +598,7 @@ def save_results(summary: ValidationSummary, filename: Optional[str] = None):
         "per_case": [_result_to_dict(r) for r in summary.per_case],
     }
 
-    path.write_text(json.dumps(data, indent=2, default=str))
+    path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
     return path
 
 

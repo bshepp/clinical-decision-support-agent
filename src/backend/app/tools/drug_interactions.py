@@ -67,14 +67,17 @@ class DrugInteractionTool:
 
         interactions = []
         warnings = []
+        db_available = True
 
         # Try RxNorm interaction API (NIH — free, no key needed)
         try:
-            rxnorm_interactions = await self._check_rxnorm(all_med_names)
+            rxnorm_interactions, rxnorm_available = await self._check_rxnorm(all_med_names)
             interactions.extend(rxnorm_interactions)
+            db_available = rxnorm_available
         except Exception as e:
             logger.warning(f"RxNorm API failed: {e}")
             warnings.append(f"RxNorm API unavailable: {e}")
+            db_available = False
 
         # Try OpenFDA as supplementary source
         try:
@@ -87,14 +90,30 @@ class DrugInteractionTool:
         # Deduplicate
         interactions = self._deduplicate(interactions)
 
+        # Never let an unreachable interaction database masquerade as a clean
+        # "no interactions" result — this is a patient-safety false-negative.
+        if not db_available:
+            warnings.append(
+                "Automated drug-interaction screening is UNAVAILABLE (the RxNorm/NLM "
+                "interaction database did not respond). The interaction list may be "
+                "incomplete — verify all drug-drug interactions manually."
+            )
+
         return DrugInteractionResult(
             interactions_found=interactions,
             medications_checked=all_med_names,
             warnings=warnings,
+            interaction_db_available=db_available,
         )
 
-    async def _check_rxnorm(self, med_names: List[str]) -> List[DrugInteraction]:
-        """Query RxNorm Interaction API."""
+    async def _check_rxnorm(self, med_names: List[str]) -> tuple[List[DrugInteraction], bool]:
+        """Query RxNorm Interaction API.
+
+        Returns (interactions, available). `available` is False when the
+        interaction endpoint could not be reached or returned a non-200 status
+        (the NLM interaction API was retired in Jan 2024 and now 404s), so the
+        caller can warn the clinician instead of silently reporting "0 found".
+        """
         client = await self._get_client()
         interactions = []
 
@@ -120,7 +139,8 @@ class DrugInteractionTool:
                 continue
 
         if len(rxcuis) < 2:
-            return interactions
+            # Could not resolve >=2 medications; the endpoint itself is not at fault.
+            return interactions, True
 
         # Query interaction API with RxCUIs
         try:
@@ -128,31 +148,39 @@ class DrugInteractionTool:
                 RXNORM_INTERACTION_URL,
                 params={"rxcuis": "+".join(rxcuis)},
             )
-            if resp.status_code == 200:
-                data = resp.json()
-                interaction_groups = data.get("fullInteractionTypeGroup", [])
-                for group in interaction_groups:
-                    for itype in group.get("fullInteractionType", []):
-                        for pair in itype.get("interactionPair", []):
-                            desc = pair.get("description", "")
-                            severity_str = pair.get("severity", "N/A")
-                            names = [
-                                concept.get("minConceptItem", {}).get("name", "Unknown")
-                                for concept in pair.get("interactionConcept", [])
-                            ]
-                            interactions.append(
-                                DrugInteraction(
-                                    drug_a=names[0] if len(names) > 0 else "Unknown",
-                                    drug_b=names[1] if len(names) > 1 else "Unknown",
-                                    severity=self._map_severity(severity_str),
-                                    description=desc,
-                                    source="RxNorm/NLM",
-                                )
+            if resp.status_code != 200:
+                # Retired/unavailable endpoint (HTTP 404 since Jan 2024) — signal
+                # unavailability rather than treating it as "no interactions".
+                logger.warning(
+                    f"RxNorm interaction API returned HTTP {resp.status_code} "
+                    f"(endpoint retired/unavailable)"
+                )
+                return interactions, False
+            data = resp.json()
+            interaction_groups = data.get("fullInteractionTypeGroup", [])
+            for group in interaction_groups:
+                for itype in group.get("fullInteractionType", []):
+                    for pair in itype.get("interactionPair", []):
+                        desc = pair.get("description", "")
+                        severity_str = pair.get("severity", "N/A")
+                        names = [
+                            concept.get("minConceptItem", {}).get("name", "Unknown")
+                            for concept in pair.get("interactionConcept", [])
+                        ]
+                        interactions.append(
+                            DrugInteraction(
+                                drug_a=names[0] if len(names) > 0 else "Unknown",
+                                drug_b=names[1] if len(names) > 1 else "Unknown",
+                                severity=self._map_severity(severity_str),
+                                description=desc,
+                                source="RxNorm/NLM",
                             )
+                        )
         except Exception as e:
             logger.warning(f"RxNorm interaction query failed: {e}")
+            return interactions, False
 
-        return interactions
+        return interactions, True
 
     async def _check_openfda(self, med_names: List[str]) -> List[DrugInteraction]:
         """Query OpenFDA for adverse event reports involving these drugs together."""
@@ -177,9 +205,21 @@ class DrugInteractionTool:
                                 DrugInteraction(
                                     drug_a=drug_a,
                                     drug_b=drug_b,
-                                    severity=Severity.MODERATE,
-                                    description=f"{total} adverse event reports found involving both {drug_a} and {drug_b}.",
-                                    clinical_significance="Review recommended based on adverse event frequency",
+                                    # Co-reporting in FAERS reflects how often two drugs
+                                    # are prescribed together, NOT a pharmacologic
+                                    # interaction. Keep this a LOW informational signal
+                                    # so safe common combinations are not flagged as
+                                    # moderate drug-drug interactions.
+                                    severity=Severity.LOW,
+                                    description=(
+                                        f"{drug_a} and {drug_b} were co-reported in {total} FDA "
+                                        f"adverse-event reports. This is a co-occurrence signal, "
+                                        f"NOT a confirmed pharmacologic interaction."
+                                    ),
+                                    clinical_significance=(
+                                        "Co-reporting frequency only — not a verified drug-drug "
+                                        "interaction; manual review required."
+                                    ),
                                     source="OpenFDA",
                                 )
                             )

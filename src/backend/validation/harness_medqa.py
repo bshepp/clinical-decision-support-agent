@@ -145,7 +145,7 @@ async def _download_medqa_jsonl(cache_path: Path) -> List[dict]:
             cases = [json.loads(line) for line in lines if line.strip()]
 
             # Cache
-            cache_path.write_text('\n'.join(json.dumps(c) for c in cases))
+            cache_path.write_text('\n'.join(json.dumps(c) for c in cases), encoding="utf-8")
             print(f"  Cached {len(cases)} MedQA cases to {cache_path}")
             return cases
 
