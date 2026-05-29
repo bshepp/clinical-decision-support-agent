@@ -25,6 +25,10 @@ tags:
 **Video demo:** [Watch on YouTube](https://youtu.be/7ycHK7sjrRY)  
 **Origin:** Built for the [MedGemma Impact Challenge](https://www.kaggle.com/competitions/med-gemma-impact-challenge) (Kaggle / Google Research).
 
+### Model choice
+
+The production model is `google/medgemma-27b-text-it` (MedGemma 1, 27B, text-only) — a deliberate choice. The latest release, MedGemma 1.5 (Jan 13 2026), is **only** a 4B *multimodal* model (`google/medgemma-1.5-4b-it`); there is no 1.5 27B-text variant, and Google recommends keeping the 27B model for complex text. The 27B-text model scores MedQA 87.7 / MMLU-Med 87.0, versus MedGemma 1.5 4B at MedQA 69.1 / MMLU-Med 69.6 — so "upgrading to the latest" would *regress* text reasoning. `upgrade_benchmark.py` exists to evidence this via a paired McNemar A/B (targetable at the 4B model).
+
 ---
 
 ## What It Does
@@ -33,8 +37,8 @@ A clinician pastes a patient case. The system automatically:
 
 1. **Parses** the free-text into structured patient data (demographics, vitals, labs, medications, history)
 2. **Reasons** about the case to generate a ranked differential diagnosis with chain-of-thought transparency
-3. **Checks drug interactions** against OpenFDA and RxNorm databases
-4. **Retrieves clinical guidelines** from a 62-guideline RAG corpus spanning 14 medical specialties
+3. **Checks drug interactions** against OpenFDA and RxNorm databases (see caveat below — the NLM RxNav interaction API was retired, so pairwise screening now surfaces a manual-review caveat rather than a false "0 interactions")
+4. **Retrieves clinical guidelines** from a 62-guideline RAG corpus spanning 14 specialty groupings (16 raw specialty labels)
 5. **Detects conflicts** between guideline recommendations and the patient's actual data — surfacing omissions, contradictions, dosage concerns, and monitoring gaps
 6. **Synthesizes** everything into a structured CDS report with recommendations, warnings, conflicts, and citations
 
@@ -107,29 +111,40 @@ Full results: [docs/test_results.md](docs/test_results.md)
 
 ### External Dataset Validation
 
-A validation framework tests the pipeline against real-world clinical datasets:
+A validation framework tests the pipeline against real-world clinical datasets. The repo ships **8 dataset harnesses** plus adversarial and regression suites:
 
-| Dataset | Source | Cases Available | What It Tests |
-|---------|--------|-----------------|---------------|
-| **MedQA (USMLE)** | HuggingFace | 1,273 | Diagnostic accuracy — does the top differential match the correct answer? |
-| **MTSamples** | GitHub | ~5,000 | Parse quality & field completeness on real transcription notes |
-| **PMC Case Reports** | PubMed E-utilities | Dynamic | Diagnostic accuracy on published case reports with known diagnoses |
+| Dataset | Source | What It Tests |
+|---------|--------|---------------|
+| **MedQA (USMLE 4-option)** | HuggingFace | Diagnostic accuracy — does the top differential match the correct answer? |
+| **MedQA-5** | HuggingFace | 5-option variant — *currently uses the same 4-option data (a genuine 5-option set is not wired), so it is **not** auto-run under `--all`* |
+| **MedMCQA** | HuggingFace | Indian medical-entrance MCQs |
+| **PubMedQA** | HuggingFace | Biomedical yes/no/maybe questions |
+| **MMLU-Medical** | HuggingFace | 6 medical MMLU subtasks |
+| **HeadQA** | HuggingFace | Spanish healthcare-exam questions |
+| **MTSamples** | GitHub | Parse quality & field completeness on real transcription notes |
+| **PMC Case Reports** | PubMed E-utilities | Diagnostic accuracy on published case reports with known diagnoses |
+
+Beyond accuracy benchmarks, `validation/` also includes tool- and safety-focused eval modules: `eval_metrics.py` (shared metric helpers), `eval_drug_interactions.py` (DDI accuracy + dead-source safety regression), `eval_synthesis_faithfulness.py` (citation grounding), `eval_calibration.py` (confidence ECE), `eval_rag.py` (retrieval recall@k / nDCG / MRR), and `eval_safety.py` (conflict precision/recall + red-team). These are surfaced via the runner flags `--rag-quality`, `--ddi-eval`, and `--safety`, and are **not** auto-run under `--all`.
 
 Initial smoke test (3 MedQA cases): 100% parse success, 66.7% top-1 diagnostic accuracy.
 
 **50-case MedQA validation (MedGemma 27B via HF Endpoint):**
 
+> **Caveat — numbers under regeneration.** The MedQA accuracy figures below (top-1 ~36%, mentioned ~38%) were computed with a token-overlap scorer that has since been **fixed** (it previously over-counted via substring matching), so these values are **inflated** and must be regenerated with the corrected scorer. The "Feb 15 2026" run date is a placeholder/internally-inconsistent and should not be cited as authoritative.
+
 | Metric | Value |
 |--------|-------|
 | Cases run | 50 |
 | Pipeline success | 94% (47/50) |
-| Top-1 diagnostic accuracy | 36% |
-| Top-3 diagnostic accuracy | 38% |
+| Top-1 diagnostic accuracy | 36% (inflated — pre-fix scorer) |
+| Top-3 diagnostic accuracy | 38% (inflated — pre-fix scorer) |
 | Differential accuracy | 10% |
-| Mentioned in report | 38% |
+| Mentioned in report | 38% (inflated — pre-fix scorer) |
 | Avg pipeline time | 204 s/case |
 
-Of the 50 cases, 36 were diagnostic questions — on those, 39% mentioned the correct diagnosis and 14% placed it in the differential.
+Of the 50 cases, 36 were diagnostic questions — on those, 39% mentioned the correct diagnosis and 14% placed it in the differential (same pre-fix scorer caveat applies).
+
+**RAG retrieval quality (measured 2026-05-29; local ChromaDB, all-MiniLM-L6-v2, 12 gold query→guideline judgments, k=5):** recall@5 = 1.00, nDCG@5 = 0.969, MRR = 0.958, precision@5 = 0.20, no-relevant-returned rate = 0.00.
 
 See [docs/test_results.md](docs/test_results.md) for full details and reproduction steps.
 
@@ -137,7 +152,7 @@ See [docs/test_results.md](docs/test_results.md) for full details and reproducti
 
 ## RAG Clinical Guidelines Corpus
 
-**62 clinical guidelines** across **14 medical specialties**, stored in ChromaDB with sentence-transformer embeddings (`all-MiniLM-L6-v2`):
+**62 clinical guidelines** across **14 specialty groupings (16 raw specialty labels)**, stored in ChromaDB with sentence-transformer embeddings (`all-MiniLM-L6-v2`):
 
 | Specialty | Count | Key Topics |
 |-----------|-------|------------|
@@ -153,7 +168,7 @@ See [docs/test_results.md](docs/test_results.md) for full details and reproducti
 | Nephrology | 2 | CKD, AKI |
 | Hematology | 2 | VTE, sickle cell |
 | Rheumatology | 2 | RA, gout |
-| OB/GYN | 2 | Hypertensive disorders of pregnancy, postpartum hemorrhage |
+| Obstetrics/Gynecology | 2 | Hypertensive disorders of pregnancy, postpartum hemorrhage |
 | Other | 3+ | Preventive medicine (USPSTF), perioperative cardiac risk, dermatology (melanoma) |
 
 Sources include ACC/AHA, ADA, GOLD, GINA, IDSA, ACOG, AAN, APA, AAP, ACR, ASH, KDIGO, WHO, and other major guideline organizations.
@@ -177,13 +192,25 @@ medgemma_impact_challenge/
 │   │   ├── test_e2e.py                # End-to-end pipeline test
 │   │   ├── test_clinical_cases.py     # 22 clinical scenario test suite
 │   │   ├── test_rag_quality.py        # RAG retrieval quality tests
-│   │   ├── validation/                # External dataset validation
-│   │   │   ├── harness_medqa.py       # MedQA (USMLE) accuracy
+│   │   ├── validation/                # External dataset validation + tool/safety evals
+│   │   │   ├── harness_medqa.py       # MedQA (USMLE 4-option) accuracy
+│   │   │   ├── harness_medqa5.py      # MedQA-5 (5-option; reuses 4-option data)
+│   │   │   ├── harness_medmcqa.py     # MedMCQA accuracy
+│   │   │   ├── harness_pubmedqa.py    # PubMedQA accuracy
+│   │   │   ├── harness_mmlu_medical.py # MMLU-Medical accuracy
+│   │   │   ├── harness_headqa.py      # HeadQA accuracy
 │   │   │   ├── harness_mtsamples.py   # MTSamples parse quality
-│   │   │   └── harness_pmc.py         # PMC Case Reports accuracy
+│   │   │   ├── harness_pmc.py         # PMC Case Reports accuracy
+│   │   │   ├── eval_rag.py            # RAG retrieval recall@k / nDCG / MRR
+│   │   │   ├── eval_drug_interactions.py  # DDI accuracy + dead-source regression
+│   │   │   ├── eval_synthesis_faithfulness.py  # Citation grounding
+│   │   │   ├── eval_calibration.py    # Confidence ECE
+│   │   │   └── eval_safety.py         # Conflict P/R + red-team
+│   │   ├── upgrade_benchmark.py       # Paired McNemar A/B vs MedGemma 1.5 4B (backend root)
 │   │   ├── tracks/                    # Experimental pipeline variants
 │   │   └── app/
-│   │       ├── main.py                # FastAPI entry point
+│   │       ├── main.py                # FastAPI entry point (mounts cases, fhir, cds-hooks, feedback, ws)
+│   │       ├── mcp_server.py          # Model Context Protocol server exposing the pipeline
 │   │       ├── config.py              # Settings
 │   │       ├── agent/orchestrator.py  # 6-step pipeline orchestrator
 │   │       ├── services/medgemma.py   # LLM service (OpenAI-compatible)
@@ -194,9 +221,11 @@ medgemma_impact_challenge/
 │   │       │   ├── drug_interactions.py    # Step 3: OpenFDA + RxNorm
 │   │       │   ├── guideline_retrieval.py  # Step 4: RAG over ChromaDB
 │   │       │   ├── conflict_detection.py   # Step 5: Guideline vs patient gaps
-│   │       │   └── synthesis.py            # Step 6: CDS report generation
-│   │       ├── data/clinical_guidelines.json  # 62 guidelines, 14 specialties
-│   │       └── api/                   # REST + WebSocket endpoints
+│   │       │   ├── synthesis.py            # Step 6: CDS report generation
+│   │       │   ├── fhir_adapter.py         # FHIR bundle -> patient text adapter
+│   │       │   └── cds_hooks.py            # CDS Hooks integration
+│   │       ├── data/clinical_guidelines.json  # 62 guidelines, 16 specialty labels
+│   │       └── api/                   # REST + WebSocket + FHIR/CDS-Hooks + feedback endpoints
 │   └── frontend/                      # Next.js 14 + React 18 + TypeScript
 │       └── src/
 │           ├── components/            # PatientInput, AgentPipeline, CDSReport
@@ -272,7 +301,15 @@ python -m validation.run_validation --fetch-only          # Download datasets on
 python -m validation.run_validation --medqa --max-cases 5  # 5 MedQA cases
 python -m validation.run_validation --mtsamples --max-cases 5
 python -m validation.run_validation --pmc --max-cases 5
-python -m validation.run_validation --all --max-cases 10   # All 3 datasets
+python -m validation.run_validation --all --max-cases 10   # All benchmark datasets (MedQA-5 excluded)
+
+# Tool & safety evals (not auto-run under --all)
+python -m validation.run_validation --rag-quality          # RAG retrieval IR metrics (local, no LLM)
+python -m validation.run_validation --ddi-eval             # DDI accuracy + dead-source safety regression
+python -m validation.run_validation --safety               # Red-team eval (needs LLM endpoint)
+
+# Offline unit/eval test suite (pytest)
+python -m pytest tests/
 ```
 
 ### Usage
@@ -293,7 +330,7 @@ python -m validation.run_validation --all --max-cases 10   # All 3 datasets
 | API | FastAPI, WebSocket, Pydantic v2 | REST endpoints + real-time streaming |
 | LLM | MedGemma 27B Text IT (via HuggingFace Dedicated Endpoint) | Clinical reasoning + synthesis |
 | RAG | ChromaDB, sentence-transformers (all-MiniLM-L6-v2) | Clinical guideline retrieval |
-| Drug Data | OpenFDA API, RxNorm / NLM API | Drug interactions, medication normalization |
+| Drug Data | OpenFDA API, RxNorm / NLM API | Medication normalization + adverse-event co-occurrence signal. Note: the NLM RxNav pairwise *interaction* API was retired (HTTP 404 since Jan 2024), so interaction screening now emits a manual-review caveat rather than a false "0 interactions"; the OpenFDA path is a co-occurrence signal only, not a confirmed interaction |
 | Validation | Pydantic | Structured output validation across all pipeline steps |
 | External Validation | MedQA, MTSamples, PMC Case Reports | Diagnostic accuracy & parse quality benchmarking |
 
@@ -303,11 +340,18 @@ python -m validation.run_validation --all --max-cases 10   # All 3 datasets
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/health` | GET | Health check |
+| `/health` | GET | Health check |
 | `/api/cases/submit` | POST | Submit a patient case for analysis |
 | `/api/cases/{case_id}` | GET | Get case results (poll for completion) |
-| `/api/cases` | GET | List all cases |
+| `/api/cases/` | GET | List all case IDs (developer-only — gated by `ADMIN_API_KEY`; disabled when unset) |
+| `/api/fhir/analyze` | POST | Analyze a FHIR bundle via the FHIR input adapter |
+| `/api/cds-hooks/services` | GET | CDS Hooks service discovery |
+| `/api/cds-hooks/cds-agent` | POST | CDS Hooks invocation |
+| `/api/feedback` | POST | Submit user feedback (client IP is not stored) |
+| `/api/feedback` | GET | List feedback (developer-only — gated by `ADMIN_API_KEY`; disabled when unset) |
 | `/ws/agent` | WebSocket | Real-time pipeline step streaming |
+
+In addition to the REST/WebSocket API, the backend ships an **MCP server** (`app/mcp_server.py`) exposing the pipeline as Model Context Protocol tools, plus a **FHIR input adapter** (`app/tools/fhir_adapter.py`) and **CDS Hooks** integration (`app/tools/cds_hooks.py`).
 
 ### Submit a Case (REST)
 

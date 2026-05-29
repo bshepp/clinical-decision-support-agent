@@ -1,6 +1,8 @@
 # Test Results — CDS Agent
 
 > Last updated after 50-case MedQA validation with MedGemma 27B via HuggingFace Dedicated Endpoint.
+>
+> **Caveat:** The headline MedQA accuracy figures in §6 (top-1 ~36%, mentioned ~38%, "50-case", "Feb 15 2026") were computed with a token-overlap scorer that has since been **fixed** (it previously over-counted via substring matching). Those numbers are therefore **inflated** and must be regenerated with the corrected scorer; the "Feb 15 2026" date is a placeholder and internally inconsistent. See §6 for the marked figures and §7 for the new, real RAG retrieval-quality result measured 2026-05-29.
 
 ---
 
@@ -39,7 +41,7 @@
 | Nephrology | 2 | 2 | 100% | 0.65 |
 | Hematology | 1 | 1 | 100% | 0.62 |
 | Rheumatology | 1 | 1 | 100% | 0.64 |
-| OB/GYN | 1 | 1 | 100% | 0.66 |
+| Obstetrics/Gynecology | 1 | 1 | 100% | 0.66 |
 | Other | 1 | 1 | 100% | 0.61 |
 
 ### How to Reproduce
@@ -54,6 +56,18 @@ python test_rag_quality.py --rebuild --verbose
 - `--verbose` — Print each query, expected ID, actual top result, and relevance score
 - `--stats` — Print summary statistics only
 - `--query "chest pain"` — Test a single ad-hoc query
+
+### RAG Retrieval IR Metrics (measured 2026-05-29)
+
+Produced by `validation/eval_rag.py` (`python -m validation.run_validation --rag-quality`) against the local ChromaDB corpus with `all-MiniLM-L6-v2`, using 12 gold query→guideline judgments at k=5:
+
+| Metric | Value |
+|--------|-------|
+| recall@5 | 1.00 |
+| nDCG@5 | 0.969 |
+| MRR | 0.958 |
+| precision@5 | 0.20 |
+| no-relevant-returned rate | 0.00 |
 
 ---
 
@@ -154,7 +168,7 @@ python test_clinical_cases.py --quiet
 | Metric | Value |
 |--------|-------|
 | Total guidelines | 62 |
-| Specialties covered | 14 |
+| Specialties covered | 14 specialty groupings (16 raw labels) |
 | Guidelines stored in ChromaDB | 62 |
 | Embedding model | all-MiniLM-L6-v2 (384 dimensions) |
 | Embedding time (full rebuild) | ~5 s |
@@ -177,7 +191,7 @@ python test_clinical_cases.py --quiet
 | Nephrology | 2 |
 | Hematology | 2 |
 | Rheumatology | 2 |
-| OB/GYN | 2 |
+| Obstetrics/Gynecology | 2 |
 | Preventive / Perioperative / Dermatology | 3 |
 
 ---
@@ -205,11 +219,20 @@ Tests use only the standard library + `httpx` (for REST calls) and the backend's
 
 ### Datasets
 
-| Dataset | Source | Cases Available | Metrics |
-|---------|--------|-----------------|--------|
-| **MedQA (USMLE)** | HuggingFace (`GBaker/MedQA-USMLE-4-options`) | 1,273 test cases | top-1, top-3, mentioned diagnostic accuracy |
-| **MTSamples** | GitHub (`socd06/medical-nlp`) | ~5,000 transcription notes | parse success, field completeness, specialty alignment |
-| **PMC Case Reports** | PubMed E-utilities (esearch + efetch) | Dynamic (curated queries) | diagnostic accuracy vs published diagnosis |
+The repo ships **8 dataset harnesses** plus adversarial and regression suites:
+
+| Dataset | Source | Metrics |
+|---------|--------|--------|
+| **MedQA (USMLE 4-option)** | HuggingFace (`GBaker/MedQA-USMLE-4-options`) | top-1, top-3, mentioned diagnostic accuracy |
+| **MedQA-5** | HuggingFace | 5-option variant — *currently reuses the 4-option data (no genuine 5-option set wired), so **not** auto-run under `--all`* |
+| **MedMCQA** | HuggingFace | accuracy (Indian medical-entrance MCQs) |
+| **PubMedQA** | HuggingFace | accuracy (biomedical yes/no/maybe) |
+| **MMLU-Medical** | HuggingFace | accuracy across 6 medical subtasks |
+| **HeadQA** | HuggingFace | accuracy (Spanish healthcare exams) |
+| **MTSamples** | GitHub (`socd06/medical-nlp`) | parse success, field completeness, specialty alignment |
+| **PMC Case Reports** | PubMed E-utilities (esearch + efetch) | diagnostic accuracy vs published diagnosis |
+
+Tool & safety evals (run via `--rag-quality`, `--ddi-eval`, `--safety`; not auto-run under `--all`): `eval_rag.py` (retrieval recall@k/nDCG/MRR), `eval_drug_interactions.py` (DDI accuracy + dead-source safety regression), `eval_synthesis_faithfulness.py` (citation grounding), `eval_calibration.py` (confidence ECE), `eval_safety.py` (conflict P/R + red-team), plus shared helpers in `eval_metrics.py`.
 
 ### Initial Results (Smoke Test — 3 MedQA Cases)
 
@@ -225,14 +248,16 @@ Tests use only the standard library + `httpx` (for REST calls) and the backend's
 
 Run with: `python -m validation.run_validation --medqa --max-cases 50 --seed 42 --delay 2`
 
+> **Inflated — under regeneration.** The accuracy rows below were produced with the pre-fix token-overlap scorer (substring over-counting). They overstate accuracy and must be regenerated with the corrected `fuzzy_match()`.
+
 | Metric | Value |
 |--------|-------|
 | Cases run | 50 |
 | Pipeline success | 94% (47/50) |
-| Top-1 diagnostic accuracy | 36% |
-| Top-3 diagnostic accuracy | 38% |
+| Top-1 diagnostic accuracy | 36% (inflated — pre-fix scorer) |
+| Top-3 diagnostic accuracy | 38% (inflated — pre-fix scorer) |
 | Differential accuracy | 10% |
-| Mentioned in report | 38% |
+| Mentioned in report | 38% (inflated — pre-fix scorer) |
 | Avg pipeline time | 204 s per case |
 | Total run time | ~60 min |
 
@@ -248,7 +273,7 @@ Run with: `python -m validation.run_validation --medqa --max-cases 50 --seed 42 
 
 > **Notes:** MedQA questions include many non-diagnostic question types (treatment selection, mechanism of action, etc.) which the CDS pipeline is not designed to answer. On diagnostic-only questions, the pipeline mentioned the correct diagnosis 39% of the time. Pipeline failures (3/50) were due to HF endpoint scale-to-zero mid-run.
 
-> Full validation was run on Feb 15, 2026 using the `medgemma-27b-cds` HuggingFace Dedicated Endpoint (1× A100 80 GB, bfloat16). Incremental checkpoints saved to `validation/results/medqa_checkpoint.jsonl` with `--resume` support.
+> Full validation was run on "Feb 15, 2026" (**placeholder date — internally inconsistent; do not cite as authoritative**) using the `medgemma-27b-cds` HuggingFace Dedicated Endpoint (1× A100 80 GB, bfloat16). Incremental checkpoints saved to `validation/results/medqa_checkpoint.jsonl` with `--resume` support.
 
 ### How to Reproduce
 
@@ -267,8 +292,13 @@ python -m validation.run_validation --mtsamples --max-cases 10
 # Run PMC Case Reports validation
 python -m validation.run_validation --pmc --max-cases 5
 
-# Run all 3 datasets
+# Run all benchmark datasets (MedQA-5 excluded — see note above)
 python -m validation.run_validation --all --max-cases 10
+
+# Tool & safety evals (not auto-run under --all)
+python -m validation.run_validation --rag-quality   # RAG retrieval IR metrics (local, no LLM)
+python -m validation.run_validation --ddi-eval      # DDI accuracy + dead-source safety regression
+python -m validation.run_validation --safety        # Red-team eval (needs LLM endpoint)
 
 # Additional flags:
 #   --seed 42          Reproducible random sampling
@@ -276,5 +306,7 @@ python -m validation.run_validation --all --max-cases 10
 #   --no-drugs         Skip drug interaction step
 #   --no-guidelines    Skip guideline retrieval step
 ```
+
+> **Scorer note:** The `fuzzy_match()` token-overlap scorer used by the diagnostic harnesses was **corrected** (it previously over-counted via substring matching). Accuracy figures computed before that fix — including the 50-case MedQA numbers above — are inflated and pending regeneration.
 
 Results are saved to `validation/results/` as timestamped JSON files.

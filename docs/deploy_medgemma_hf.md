@@ -67,7 +67,14 @@ MEDGEMMA_MODEL_ID=tgi
   `https://x1y2z3.us-east-1.aws.endpoints.huggingface.cloud/v1`
 - **`MEDGEMMA_MODEL_ID`**: Use `tgi` — TGI exposes the model under this name
   by default. Alternatively, you can use the full model name
-  `google/medgemma-27b-text-it`.
+  `google/medgemma-27b-text-it` (also the config default if unset).
+
+> **Public / open-web deployments:** Set `PRIVACY_MODE=true` to disable case
+> retention/retrieval and redact model output from logs (in-memory cases then
+> expire after `CASE_TTL_SECONDS`, default 300). The developer read endpoints
+> `GET /api/feedback` and `GET /api/cases/` are **disabled** unless `ADMIN_API_KEY`
+> is set; when set, callers must pass it via the `X-Admin-Key` header. See
+> `docs/architecture.md` → Configuration for the full settings list.
 
 ### 4. Verify the connection
 

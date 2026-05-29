@@ -169,7 +169,7 @@ Rewrote/created all documentation:
 - **docs/architecture.md** — Updated with actual implementation details, timing, config, limitations
 - **docs/test_results.md** — New file documenting all test results and reproduction steps
 - **DEVELOPMENT_LOG.md** — This file
-- **docs/writeup_draft.md** — Filled in with actual project information
+- **docs/writeup_draft.md** — Filled in with actual project information *(note: this file is not present in the repo — it was never committed / since removed)*
 
 ---
 
@@ -260,12 +260,19 @@ All config via `.env` (template in `.env.template`):
 |----------|----------|---------|-------------|
 | `MEDGEMMA_API_KEY` | Yes | — | HuggingFace API token or Google AI Studio API key |
 | `MEDGEMMA_BASE_URL` | No | `""` (empty) | LLM endpoint (HF Endpoint URL/v1 or Google AI Studio URL) |
-| `MEDGEMMA_MODEL_ID` | No | `google/medgemma` | Model identifier (`tgi` for HF Endpoints, or full model name) |
+| `MEDGEMMA_MODEL_ID` | No | `google/medgemma-27b-text-it` | Model identifier (`tgi` for HF Endpoints, or full model name) |
+| `MEDGEMMA_REQUEST_TIMEOUT_SECONDS` | No | `120` | Per-call HTTP timeout on the LLM client |
 | `HF_TOKEN` | No | `""` | HuggingFace token for dataset downloads |
 | `CHROMA_PERSIST_DIR` | No | `./data/chroma` | ChromaDB storage |
 | `EMBEDDING_MODEL` | No | `sentence-transformers/all-MiniLM-L6-v2` | RAG embeddings |
-| `MAX_GUIDELINES` | No | `5` | Guidelines per RAG query |
-| `AGENT_TIMEOUT` | No | `120` | Pipeline timeout (seconds) |
+| `AGENT_TIMEOUT_SECONDS` | No | `180` | Full-pipeline wall-clock timeout (seconds) |
+| `AGENT_STEP_TIMEOUT_SECONDS` | No | `150` | Hard per-step wall-clock cap (seconds) |
+| `PRIVACY_MODE` | No | `false` | `true` for public/open-web deploys — disables case retention/retrieval, redacts model output from logs |
+| `CASE_TTL_SECONDS` | No | `300` | TTL for in-memory cases when `PRIVACY_MODE=true` |
+| `ADMIN_API_KEY` | No | `""` (empty) | Gates `GET /api/feedback` + `GET /api/cases/` (disabled when empty; header `X-Admin-Key` when set) |
+| `FEEDBACK_FILE` | No | `""` (temp default) | Feedback persistence path (client IP is not stored) |
+
+> **Note:** `MAX_GUIDELINES` was previously listed here but is **not** implemented in code — RAG retrieval uses a hardcoded `n_results=5`. The env var was also renamed from `AGENT_TIMEOUT`/120 to `AGENT_TIMEOUT_SECONDS`/180.
 
 ---
 
@@ -408,7 +415,7 @@ Used `analyze_results.py` to categorize the 50 cases:
 - **`analyze_results.py`:** Categorizes MedQA results by question type for more meaningful accuracy analysis.
 - **Unicode fixes:** Replaced box-drawing characters (`╔═╗║╚╝`) and symbols (`✓✗─`) with ASCII equivalents for Windows console compatibility.
 
-**Files created:** `validation/analyze_results.py`, `validation/check_progress.py`  
+**Files created:** `validation/analyze_results.py`, `validation/check_progress.py` *(note: neither file is present in the repo — they were never committed / since removed; `analyze_results.py` and `check_progress.py` referenced above and in the question-type breakdown are likewise absent)*  
 **Files modified:** `validation/base.py`, `validation/harness_medqa.py`, `validation/run_validation.py`, `app/tools/clinical_reasoning.py`, `app/tools/synthesis.py`, `app/tools/conflict_detection.py`, `app/tools/patient_parser.py`
 
 ---
@@ -425,4 +432,35 @@ Performed a full accuracy audit of all 5 documentation files and `test_e2e.py`.
 - writeup_draft.md: referenced "confidence levels" (removed earlier), placeholder links, no validation methodology
 - test_e2e.py: no assertions on step count or conflict_detection step
 
-**Created:** `TODO.md` in project root with next-session action items for easy pickup by future contributors or AI instances.
+**Created:** `TODO.md` in project root with next-session action items for easy pickup by future contributors or AI instances. *(note: `TODO.md` is not present in the repo — it was never committed / since removed. `writeup_draft.md`, referenced above, is likewise absent.)*
+
+---
+
+## 2026-05-29 — Safety, privacy & eval-integrity hardening
+
+A focused hardening pass across the agentic safety core, the PHI/feedback surface, and the validation/eval machinery.
+
+**Drug-interaction safety**
+- Fixed a **silent false-negative**: the NLM RxNav pairwise interaction API was retired (HTTP 404 since Jan 2024), but the tool had been reporting "0 interactions". It now detects the dead source, flags pairwise screening as **unavailable**, and emits a manual-review caveat.
+- Relabeled the OpenFDA path as an adverse-event **co-occurrence signal only**, not a confirmed interaction.
+
+**Privacy & endpoint lockdown**
+- Locked down the unauthenticated PHI/feedback read endpoints: `GET /api/feedback` and `GET /api/cases/` are now **admin-gated** (`ADMIN_API_KEY` + `X-Admin-Key` header) and disabled by default.
+- Case IDs are now full UUIDs; the client IP is no longer stored with feedback.
+- Added `PRIVACY_MODE` (disables case retention/retrieval + redacts model output from logs) and `CASE_TTL_SECONDS` for public/open-web deploys.
+
+**Eval integrity**
+- Fixed the accuracy-inflating `fuzzy_match()` (it previously over-counted via substring matching) — prior diagnostic accuracy numbers (incl. the 50-case MedQA figures) are now flagged as inflated and pending regeneration.
+- Fixed a `run_validation --regression` crash.
+- Corrected the MedQA-5 baseline/labeling (it currently reuses the 4-option data, so it is excluded from `--all`).
+
+**Robustness**
+- Added `finish_reason` / `None`-content guards in the MedGemma service plus a truncation caveat in synthesis.
+- Added per-call (`MEDGEMMA_REQUEST_TIMEOUT_SECONDS`) and per-step (`AGENT_STEP_TIMEOUT_SECONDS`) timeouts so a hung endpoint can't stall REST/WS/MCP/FHIR requests.
+
+**Benchmarks & evals**
+- Rebuilt `validation/upgrade_benchmark.py` as a paired **McNemar A/B** (targetable at MedGemma 1.5 4B) to evidence that "upgrading to the latest" regresses text reasoning.
+- Added 6 new tool/safety eval modules under `validation/`: `eval_metrics.py`, `eval_drug_interactions.py`, `eval_synthesis_faithfulness.py`, `eval_calibration.py`, `eval_rag.py`, `eval_safety.py` (surfaced via `--rag-quality`, `--ddi-eval`, `--safety`).
+- Expanded the offline test suite under `src/backend/tests/` from ~32 to ~60 tests (pytest).
+
+> New real result (2026-05-29): RAG retrieval quality (local ChromaDB, all-MiniLM-L6-v2, 12 gold query→guideline judgments, k=5): recall@5 = 1.00, nDCG@5 = 0.969, MRR = 0.958, precision@5 = 0.20, no-relevant-returned rate = 0.00. See `docs/test_results.md`.

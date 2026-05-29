@@ -39,19 +39,26 @@ medgemma_impact_challenge/
 │   │   │   ├── drug_interactions.py     Step 3: OpenFDA + RxNorm APIs
 │   │   │   ├── guideline_retrieval.py   Step 4: RAG over ChromaDB
 │   │   │   ├── conflict_detection.py    Step 5: Guideline vs patient gaps
-│   │   │   └── synthesis.py             Step 6: CDS report generation
+│   │   │   ├── synthesis.py             Step 6: CDS report generation
+│   │   │   ├── fhir_adapter.py          FHIR bundle -> patient text adapter
+│   │   │   └── cds_hooks.py             CDS Hooks integration
 │   │   ├── models/schemas.py       <- Pydantic data models
-│   │   ├── data/clinical_guidelines.json  <- 62 guidelines, 14 specialties
-│   │   └── api/                    <- REST + WebSocket endpoints
+│   │   ├── mcp_server.py           <- Model Context Protocol server (exposes pipeline as tools)
+│   │   ├── data/clinical_guidelines.json  <- 62 guidelines, 14 specialty groupings (16 raw labels)
+│   │   └── api/                    <- REST + WebSocket + FHIR/CDS-Hooks + feedback endpoints
 │   ├── tracks/                <- Experimental pipeline variants
 │   │   ├── shared/            <- Cross-track utilities
 │   │   ├── rag_variants/      <- Chunking & embedding experiments
 │   │   ├── iterative/         <- Serial iterative refinement
 │   │   └── arbitrated/        <- Parallel specialists + arbiter
-│   └── validation/            <- External dataset validation framework
-│       ├── harness_medqa.py   <- MedQA (USMLE) diagnostic accuracy
-│       ├── harness_mtsamples.py <- MTSamples parse quality
-│       └── harness_pmc.py     <- PMC Case Reports diagnostic accuracy
+│   ├── validation/            <- External dataset validation + tool/safety evals
+│   │   ├── harness_*.py       <- 8 dataset harnesses (medqa, medqa5, medmcqa,
+│   │   │                         pubmedqa, mmlu_medical, headqa, mtsamples, pmc)
+│   │   ├── eval_*.py          <- Tool/safety evals (rag, drug_interactions,
+│   │   │                         synthesis_faithfulness, calibration, safety, metrics)
+│   │   └── run_validation.py  <- Unified CLI (dataset flags + --rag-quality/--ddi-eval/--safety)
+│   ├── upgrade_benchmark.py   <- Paired McNemar A/B (baseline vs MedGemma 1.5 4B, backend root)
+│   └── tests/                 <- pytest offline unit tests
 └── src/frontend/              <- Next.js 14 + React 18 + TypeScript
     └── src/
         ├── components/        <- PatientInput, AgentPipeline, CDSReport

@@ -45,7 +45,7 @@ structured clinical decision support report — all in seconds.
 │                        ┌────▼────┐ ┌─▼──────────────┐           │
 │                        │OpenFDA  │ │ChromaDB         │           │
 │                        │RxNorm   │ │62 guidelines    │           │
-│                        │NLM API  │ │14 specialties   │           │
+│                        │NLM API  │ │16 spec. labels  │           │
 │                        └─────────┘ │MiniLM-L6-v2     │           │
 │                                    └─────────────────┘           │
 └──────────────────────────────────────────────────────────────────┘
@@ -79,8 +79,8 @@ LLM: google/medgemma-27b-text-it via HuggingFace Dedicated Endpoint
 - **Input:** Medication list from Step 1 + any proposed medications from Step 2
 - **Output:** `DrugInteractionResult` with interaction warnings
 - **Method:** Two-API approach:
-  1. **RxNorm / NLM API** — Normalize medication names to RxCUI identifiers, check pairwise interactions
-  2. **OpenFDA API** — Query drug adverse event reports for additional safety data
+  1. **RxNorm / NLM API** — Normalize medication names to RxCUI identifiers. **Note:** the NLM RxNav pairwise *interaction* API was retired (HTTP 404 since Jan 2024); rather than silently reporting "0 interactions", the tool now flags pairwise screening as **unavailable** and emits a manual-review caveat.
+  2. **OpenFDA API** — Query drug adverse-event reports. This is a **co-occurrence signal only** (drugs reported together in adverse-event filings), *not* a confirmed interaction.
 - **Bug fix applied:** RxNorm API returns `rxnormId` as a list, not a scalar — code handles both formats
 - **Timing:** ~11.3 s (observed)
 
@@ -93,7 +93,7 @@ LLM: google/medgemma-27b-text-it via HuggingFace Dedicated Endpoint
   - **Vector store:** ChromaDB `PersistentClient` (persist dir: `./data/chroma`)
   - **Embedding model:** `sentence-transformers/all-MiniLM-L6-v2` (384-dim)
   - **Corpus:** 62 clinical guidelines from `clinical_guidelines.json`
-  - **Specialties:** 14 (Cardiology, EM, Endocrinology, Pulmonology, Neurology, GI, ID, Psychiatry, Pediatrics, Nephrology, Hematology, Rheumatology, OB/GYN, Preventive/Other)
+  - **Specialties:** 62 guidelines across 14 specialty groupings (16 raw specialty labels: Cardiology, Emergency Medicine, Endocrinology, Pulmonology, Neurology, Gastroenterology, Infectious Disease, Psychiatry, Pediatrics, Nephrology, Hematology, Rheumatology, Obstetrics/Gynecology, Preventive Medicine, Perioperative Medicine, Dermatology)
   - **Metadata:** `specialty`, `guideline_id` stored per document in ChromaDB
   - **Similarity:** Cosine similarity, top-k retrieval (k=5 default)
   - **Sources:** ACC/AHA, ADA, GOLD, GINA, IDSA, ACOG, AAN, APA, AAP, ACR, ASH, KDIGO, WHO, USPSTF, and others
@@ -144,6 +144,10 @@ LLM: google/medgemma-27b-text-it via HuggingFace Dedicated Endpoint
 - **Client:** OpenAI Python SDK (`openai==1.51.0`)
 - **Service:** `medgemma.py` wraps all LLM calls
 - **Endpoint config:** `MAX_INPUT_TOKENS=12288`, `MAX_TOTAL_TOKENS=16384`, `DTYPE=bfloat16`
+
+### Model choice (why 27B-text, not "the latest")
+
+Using `google/medgemma-27b-text-it` (MedGemma 1, 27B, text-only) is deliberate. The latest release, MedGemma 1.5 (Jan 13 2026), is **only** a 4B *multimodal* model (`google/medgemma-1.5-4b-it`) — there is no 1.5 27B-text variant, and Google recommends keeping the 27B model for complex text. Benchmark-wise, 27B-text scores MedQA 87.7 / MMLU-Med 87.0 versus MedGemma 1.5 4B at MedQA 69.1 / MMLU-Med 69.6, so "upgrading to the latest" would *regress* text reasoning. `upgrade_benchmark.py` (at the backend root) provides a paired McNemar A/B (targetable at the 4B model) to evidence this empirically.
 
 ### Gemma System Prompt Handling
 
@@ -214,11 +218,20 @@ All pipeline data is strongly typed via Pydantic models in `schemas.py` (~280 li
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/health` | GET | Health check — returns backend status |
+| `/health` | GET | Health check — returns backend status |
+| `/api/health/config` | GET | Diagnostic: which critical env vars are configured (no secrets) |
+| `/api/health/model` | GET | MedGemma endpoint readiness/warmth check |
 | `/api/cases/submit` | POST | Submit a `CaseSubmission` for analysis |
 | `/api/cases/{case_id}` | GET | Poll for case results |
-| `/api/cases` | GET | List all submitted cases |
+| `/api/cases/` | GET | List all submitted case IDs (developer-only — gated by `ADMIN_API_KEY`, disabled when unset; send header `X-Admin-Key`) |
+| `/api/fhir/analyze` | POST | Analyze a FHIR bundle (FHIR input adapter) |
+| `/api/cds-hooks/services` | GET | CDS Hooks service discovery |
+| `/api/cds-hooks/cds-agent` | POST | CDS Hooks invocation |
+| `/api/feedback` | POST | Submit user feedback (client IP is not stored) |
+| `/api/feedback` | GET | List feedback (developer-only — gated by `ADMIN_API_KEY`, disabled when unset) |
 | `/ws/agent` | WebSocket | Real-time pipeline step streaming |
+
+Beyond the HTTP API, the backend also ships an **MCP server** (`app/mcp_server.py`) that exposes the CDS pipeline as Model Context Protocol tools. The FHIR adapter (`app/tools/fhir_adapter.py`) and CDS Hooks logic (`app/tools/cds_hooks.py`) back the `/api/fhir` and `/api/cds-hooks` routes.
 
 ---
 
@@ -273,12 +286,19 @@ All configuration lives in `config.py` (Pydantic Settings) and `.env`:
 |---------|---------|-------------|
 | `MEDGEMMA_API_KEY` | (required) | HuggingFace API token or Google AI Studio API key |
 | `MEDGEMMA_BASE_URL` | `""` (empty) | LLM API endpoint (HF Endpoint URL with /v1, or Google AI Studio URL) |
-| `MEDGEMMA_MODEL_ID` | `google/medgemma` | Model identifier (`tgi` for HF Endpoints, or full model name) |
+| `MEDGEMMA_MODEL_ID` | `google/medgemma-27b-text-it` | Model identifier (`tgi` for HF Endpoints, or full model name) |
+| `MEDGEMMA_REQUEST_TIMEOUT_SECONDS` | `120` | Per-call HTTP timeout on the OpenAI-compatible client |
 | `HF_TOKEN` | `""` | HuggingFace token for dataset downloads |
 | `CHROMA_PERSIST_DIR` | `./data/chroma` | ChromaDB storage directory |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model for RAG |
-| `MAX_GUIDELINES` | `5` | Number of guidelines to retrieve per query |
-| `AGENT_TIMEOUT` | `120` | Max seconds for full pipeline execution |
+| `AGENT_TIMEOUT_SECONDS` | `180` | Wall-clock timeout for the full pipeline (used by validation harness) |
+| `AGENT_STEP_TIMEOUT_SECONDS` | `150` | Hard per-step wall-clock cap enforced by the orchestrator |
+| `PRIVACY_MODE` | `false` | Set `true` for public/open-web deploys — disables case retention/retrieval and redacts model output from logs |
+| `CASE_TTL_SECONDS` | `300` | TTL for in-memory cases when `PRIVACY_MODE=true` |
+| `ADMIN_API_KEY` | `""` (empty) | Gates the developer read endpoints (`GET /api/feedback`, `GET /api/cases/`). Empty = those endpoints are **disabled**; when set, callers send header `X-Admin-Key` |
+| `FEEDBACK_FILE` | `""` (temp-dir default) | Where feedback is persisted (client IP is not stored) |
+
+> **Removed:** `MAX_GUIDELINES` was previously documented but is **not** implemented — retrieval uses a hardcoded `n_results=5`.
 
 ---
 
@@ -288,7 +308,7 @@ All configuration lives in `config.py` (Pydantic Settings) and `.env`:
 - **No authentication:** No user auth — designed as a local demo / research tool.
 - **Single-model:** Uses only MedGemma 27B Text IT. Could benefit from specialized models for different steps.
 - **Guideline currency:** Guidelines are a static snapshot. A production system would need automated updates.
-- **No EHR integration:** Input is manual text paste. A production system would integrate with EHR FHIR APIs.
+- **EHR integration (shipped):** Beyond manual text paste, the app ships a **FHIR input adapter** (`app/api/fhir.py` + `app/tools/fhir_adapter.py`) that accepts FHIR bundles, a **CDS Hooks** integration (`app/tools/cds_hooks.py`, with discovery + invocation routes), and an **MCP server** (`app/mcp_server.py`) exposing the pipeline as Model Context Protocol tools — all mounted in `main.py`. These are reference integrations; a production deployment would still need site-specific mapping, auth, and conformance testing against the target EHR.
 
 ---
 
@@ -298,11 +318,29 @@ The project includes an external dataset validation framework that tests the ful
 
 ### Datasets
 
-| Dataset | Source | Cases | What It Measures |
-|---------|--------|-------|------------------|
-| **MedQA (USMLE)** | HuggingFace (`GBaker/MedQA-USMLE-4-options`) | 1,273 | Diagnostic accuracy — top-1, top-3, mentioned |
-| **MTSamples** | GitHub (`socd06/medical-nlp`) | ~5,000 | Parse quality, field completeness, specialty alignment |
-| **PMC Case Reports** | PubMed E-utilities (esearch + efetch) | Dynamic | Diagnostic accuracy on published cases with known diagnoses |
+The repo ships **8 dataset harnesses** plus adversarial and regression suites:
+
+| Dataset | Source | What It Measures |
+|---------|--------|------------------|
+| **MedQA (USMLE 4-option)** | HuggingFace (`GBaker/MedQA-USMLE-4-options`) | Diagnostic accuracy — top-1, top-3, mentioned |
+| **MedQA-5** | HuggingFace | 5-option variant — *currently reuses the 4-option data (no genuine 5-option set wired), so it is **not** auto-run under `--all`* |
+| **MedMCQA** | HuggingFace | Indian medical-entrance MCQs |
+| **PubMedQA** | HuggingFace | Biomedical yes/no/maybe accuracy |
+| **MMLU-Medical** | HuggingFace | 6 medical MMLU subtasks |
+| **HeadQA** | HuggingFace | Spanish healthcare-exam accuracy |
+| **MTSamples** | GitHub (`socd06/medical-nlp`) | Parse quality, field completeness, specialty alignment |
+| **PMC Case Reports** | PubMed E-utilities (esearch + efetch) | Diagnostic accuracy on published cases with known diagnoses |
+
+### Tool & safety evals
+
+In addition to dataset accuracy, `validation/` includes tool- and safety-focused eval modules (surfaced via `--rag-quality`, `--ddi-eval`, `--safety`; not auto-run under `--all`):
+
+- `eval_metrics.py` — shared metric helpers
+- `eval_drug_interactions.py` — DDI accuracy + dead-source safety regression
+- `eval_synthesis_faithfulness.py` — citation grounding
+- `eval_calibration.py` — confidence ECE
+- `eval_rag.py` — retrieval recall@k / nDCG / MRR
+- `eval_safety.py` — conflict precision/recall + red-team
 
 ### Architecture
 
@@ -310,11 +348,16 @@ The project includes an external dataset validation framework that tests the ful
 validation/
 ├── base.py               # ValidationCase, ValidationResult, ValidationSummary
 │                         # run_cds_pipeline() — direct Orchestrator invocation
-│                         # fuzzy_match(), diagnosis_in_differential()
+│                         # fuzzy_match() (corrected — see test_results.md), diagnosis_in_differential()
 ├── harness_medqa.py      # Fetch from HuggingFace, extract vignettes, score diagnostics
+├── harness_medqa5.py / harness_medmcqa.py / harness_pubmedqa.py
+├── harness_mmlu_medical.py / harness_headqa.py
 ├── harness_mtsamples.py  # Fetch CSV, stratified sampling, score parse quality
 ├── harness_pmc.py        # PubMed E-utilities, title-based diagnosis extraction
-└── run_validation.py     # Unified CLI: --medqa --mtsamples --pmc --all --max-cases N
+├── eval_*.py             # Tool & safety evals (rag, ddi, faithfulness, calibration, safety)
+├── upgrade_benchmark.py  # Paired McNemar A/B vs MedGemma 1.5 4B
+├── test_adversarial.py / test_regression.py
+└── run_validation.py     # Unified CLI: dataset flags + --rag-quality --ddi-eval --safety --all
 ```
 
 All datasets are cached locally in `validation/data/` (gitignored). Results are saved to `validation/results/` (also gitignored).

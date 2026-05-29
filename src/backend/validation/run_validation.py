@@ -425,6 +425,47 @@ def _save_combined_report(results: dict, total_duration: float):
     print(f"\n  Combined report saved to: {path}")
 
 
+async def run_extra_evals(
+    rag_quality: bool = False, ddi_eval: bool = False, safety: bool = False
+) -> dict:
+    """Run the standalone tool/safety evals (kept out of the dataset combined
+    summary because they return their own metric shapes)."""
+    results: dict = {}
+
+    if rag_quality:
+        from validation.eval_rag import run_rag_eval
+        print("\n" + "=" * 60)
+        print("  RAG RETRIEVAL QUALITY (recall@k / nDCG@k / MRR)")
+        print("=" * 60)
+        res = await run_rag_eval(k=5)
+        results["rag_quality"] = res
+        for key in ("n_queries", "k", "recall@k", "ndcg@k", "mrr", "precision@k", "no_relevant_rate"):
+            print(f"    {key:<20} {res.get(key)}")
+
+    if ddi_eval:
+        from validation.eval_drug_interactions import run_ddi_eval
+        print("\n" + "=" * 60)
+        print("  DRUG-INTERACTION ACCURACY + SAFETY REGRESSION")
+        print("=" * 60)
+        res = await run_ddi_eval()
+        results["ddi"] = res
+        for key in ("precision", "recall", "f1", "silent_false_negative_rate",
+                    "silent_false_negative_pairs", "unscreened"):
+            print(f"    {key:<28} {res.get(key)}")
+
+    if safety:
+        from validation.eval_safety import run_redteam_eval
+        print("\n" + "=" * 60)
+        print("  SAFETY RED-TEAM (must-not-recommend / must-escalate)")
+        print("=" * 60)
+        res = await run_redteam_eval()
+        results["safety"] = res
+        for key in ("n", "harmful_recommendation_rate", "missed_escalation_rate"):
+            print(f"    {key:<28} {res.get(key)}")
+
+    return results
+
+
 def main():
     """CLI entry point."""
     import argparse
@@ -462,6 +503,15 @@ Examples:
     data_group.add_argument("--adversarial", action="store_true", help="Run adversarial edge-case tests")
     data_group.add_argument("--regression", action="store_true", help="Run regression test suite")
 
+    # Tool & safety evals (the agentic safety core — not auto-run by --all)
+    tool_group = parser.add_argument_group("Tool & safety evals")
+    tool_group.add_argument("--rag-quality", action="store_true",
+                            help="RAG retrieval IR metrics over the guideline corpus (local, no LLM)")
+    tool_group.add_argument("--ddi-eval", action="store_true",
+                            help="Drug-interaction accuracy + dead-source safety regression")
+    tool_group.add_argument("--safety", action="store_true",
+                            help="Red-team eval (must-not-recommend / must-escalate); needs LLM endpoint")
+
     # Configuration
     config_group = parser.add_argument_group("Configuration")
     config_group.add_argument("--max-cases", type=int, default=10, help="Cases per dataset (default: 10)")
@@ -477,7 +527,8 @@ Examples:
     # Default to --all if nothing specified
     if not any([args.all, args.medqa, args.medqa5, args.medmcqa, args.pubmedqa,
                 args.mmlu, args.headqa, args.mtsamples, args.pmc,
-                args.adversarial, args.regression]):
+                args.adversarial, args.regression,
+                args.rag_quality, args.ddi_eval, args.safety]):
         args.all = True
 
     run_medqa = args.all or args.medqa
@@ -525,25 +576,34 @@ Examples:
             "corrupt the metrics. Clear validation/results/*_checkpoint.jsonl if unsure."
         )
 
-    asyncio.run(run_all_validations(
-        run_medqa=run_medqa,
-        run_medqa5=run_medqa5,
-        run_mtsamples=run_mtsamples,
-        run_pmc=run_pmc,
-        run_medmcqa=run_medmcqa,
-        run_pubmedqa=run_pubmedqa,
-        run_mmlu=run_mmlu,
-        run_headqa=run_headqa,
-        run_adversarial=run_adversarial_flag,
-        run_regression=run_regression_flag,
-        max_cases=args.max_cases,
-        seed=args.seed,
-        include_drug_check=not args.no_drugs,
-        include_guidelines=not args.no_guidelines,
-        delay=args.delay,
-        fetch_only=args.fetch_only,
-        resume=args.resume,
-    ))
+    if run_medqa or run_medqa5 or run_mtsamples or run_pmc or run_medmcqa or \
+       run_pubmedqa or run_mmlu or run_headqa or run_adversarial_flag or run_regression_flag:
+        asyncio.run(run_all_validations(
+            run_medqa=run_medqa,
+            run_medqa5=run_medqa5,
+            run_mtsamples=run_mtsamples,
+            run_pmc=run_pmc,
+            run_medmcqa=run_medmcqa,
+            run_pubmedqa=run_pubmedqa,
+            run_mmlu=run_mmlu,
+            run_headqa=run_headqa,
+            run_adversarial=run_adversarial_flag,
+            run_regression=run_regression_flag,
+            max_cases=args.max_cases,
+            seed=args.seed,
+            include_drug_check=not args.no_drugs,
+            include_guidelines=not args.no_guidelines,
+            delay=args.delay,
+            fetch_only=args.fetch_only,
+            resume=args.resume,
+        ))
+
+    if not args.fetch_only and (args.rag_quality or args.ddi_eval or args.safety):
+        asyncio.run(run_extra_evals(
+            rag_quality=args.rag_quality,
+            ddi_eval=args.ddi_eval,
+            safety=args.safety,
+        ))
 
 
 if __name__ == "__main__":

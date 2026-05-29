@@ -41,3 +41,8 @@ async def test_regression_branch_handles_two_tuple(monkeypatch):
     assert results["regression"]["total"] == 2
     assert results["regression"]["passed"] == 1
     assert results["regression"]["failures"] == ["c2"]
+
+
+async def test_run_extra_evals_noop_when_all_flags_off():
+    # With every flag off, no eval module is imported or executed.
+    assert await rv.run_extra_evals(rag_quality=False, ddi_eval=False, safety=False) == {}
