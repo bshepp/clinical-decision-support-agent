@@ -2,7 +2,7 @@
 
 > Last updated after 50-case MedQA validation with MedGemma 27B via HuggingFace Dedicated Endpoint.
 >
-> **Caveat:** The headline MedQA accuracy figures in §6 (top-1 ~36%, mentioned ~38%, "50-case", "Feb 15 2026") were computed with a token-overlap scorer that has since been **fixed** (it previously over-counted via substring matching). Those numbers are therefore **inflated** and must be regenerated with the corrected scorer; the "Feb 15 2026" date is a placeholder and internally inconsistent. See §6 for the marked figures and §7 for the new, real RAG retrieval-quality result measured 2026-05-29.
+> **Caveat:** The OLD headline MedQA figures (top-1 ~36%, mentioned ~38%, "50-case", "Feb 15 2026") were computed with a token-overlap scorer that has since been **fixed** (it over-counted via substring matching), so they are **inflated** and the date is a placeholder. They have now been **superseded** by a corrected-scorer live re-eval (n=15, 2026-05-29) shown at the top of §6 (MCQ accuracy 66.7%, top-1 de-inflated to 20%); a larger n≥50 run is pending more endpoint throughput. §7 has the RAG retrieval-quality result (also 2026-05-29).
 
 ---
 
@@ -248,7 +248,23 @@ Tool & safety evals (run via `--rag-quality`, `--ddi-eval`, `--safety`; not auto
 
 Run with: `python -m validation.run_validation --medqa --max-cases 50 --seed 42 --delay 2`
 
-> **Inflated — under regeneration.** The accuracy rows below were produced with the pre-fix token-overlap scorer (substring over-counting). They overstate accuracy and must be regenerated with the corrected `fuzzy_match()`.
+> **Corrected-scorer re-eval (2026-05-29, live).** Re-run with the fixed `fuzzy_match()` and the new per-call/step/pipeline timeouts, against the live `medgemma-27b-cds` endpoint (1× A100, TGI, model id `tgi`). **n = 15, seed 42, full 6-step pipeline, 15/15 cases succeeded.** Small sample — the 95% Wilson CIs are wide; treat as directional.
+
+| Metric (corrected scorer, n=15) | Value | 95% CI | vs old (pre-fix) |
+|--------|-------|--------|------------------|
+| **MCQ accuracy** (model selects A–D) | **66.7%** (10/15) | [42%, 85%] | not previously reported |
+| Top-1 diagnostic accuracy | 20.0% (3/15) | [7%, 45%] | 36% → de-inflated |
+| Top-3 diagnostic accuracy | 20.0% (3/15) | [7%, 45%] | 38% → de-inflated |
+| Mentioned in report | 60.0% (9/15) | [36%, 80%] | 38% |
+| Differential accuracy | 20.0% | — | 10% |
+| Avg pipeline time | 269 s/case | — | (slow 27B on 1× A100) |
+| Random baseline | 25% | — | — |
+
+The fix removes inflated substring matches, lowering the easily-gamed top-1/top-3 figures as expected. **MCQ accuracy (66.7%) is the most meaningful MedQA metric** — the agentic pipeline's final answer, well above the 25% chance baseline (the raw model scores ~87.7% on MedQA; the gap reflects the full 6-step pipeline plus the small sample). Three responses hit the token limit (`finish_reason=length`) and now carry an automatic "may be incomplete" caveat. A larger n≥50 run and the 27B-vs-`medgemma-1.5-4b-it` A/B are pending more endpoint throughput.
+
+---
+
+> **Inflated — superseded by the run above.** The accuracy rows below were produced with the pre-fix token-overlap scorer (substring over-counting). They overstate accuracy; kept for historical context only.
 
 | Metric | Value |
 |--------|-------|
