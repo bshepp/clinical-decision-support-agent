@@ -357,3 +357,72 @@ async def test_the_assembler_never_drops_an_outcome_item(sources):
     assert sorted(i.item_id for i in shown) == ["p1", "p2", "p3"]
     assert {i.item_id for i in report.checks.held} == {"p1", "p2", "p3"}
     assert report.checks.held[0].item_id == "p1"
+
+
+# ---- the comparison set of a clear interaction result ---------------------------------
+
+def _interaction_of(report, name):
+    return next(c for c in _report_item(report, name).checks if c.lock is LockKind.INTERACTION)
+
+
+async def test_a_clear_interaction_result_that_skips_another_item_is_refused(sources):
+    proposals = [_p("brantol")]
+    outcome = await run_checks(req(proposals=proposals), sources, now=NOW)
+    brantol = next(i for i in outcome.items if i.as_written == "brantol")
+    clear = next(r for r in brantol.results if r.lock is LockKind.INTERACTION)
+    assert clear.outcome is Outcome.CLEAR and clear.compared_item_ids
+    opinion = _opinion(medication_proposals=proposals)
+
+    honest = _assemble(outcome, sources, opinion=opinion)
+    assert [i.as_written for i in honest.checks.released] == ["brantol"]
+
+    tampered = _edit_item(outcome, "brantol", lambda rs: [
+        r.model_copy(update={"compared_item_ids": []}) if r.lock is LockKind.INTERACTION else r
+        for r in rs])
+    report = _assemble(tampered, sources, opinion=opinion)
+    assert report.checks.released == []
+    brantol = _report_item(report, "brantol")
+    assert brantol.status is ItemStatus.HELD
+    assert _interaction_of(report, "brantol").reason is Reason.NO_VALID_RECEIPT
+    allergy = next(c for c in brantol.checks if c.lock is LockKind.ALLERGY)
+    assert allergy.outcome is Outcome.CLEAR          # only the interaction result is replaced
+
+
+async def test_a_proposal_with_no_item_of_its_own_leaves_no_clear_interaction_check(sources):
+    proposals = [_p("brantol"), _p("tessaline")]
+    outcome = _without_item(await run_checks(req(proposals=proposals), sources, now=NOW), "tessaline")
+    before = _assemble(outcome, sources, opinion=_opinion(medication_proposals=[_p("brantol")]))
+    assert _interaction_of(before, "brantol").outcome is Outcome.CLEAR
+    report = _assemble(outcome, sources, opinion=_opinion(medication_proposals=proposals))
+    shown = (report.checks.held + report.checks.released
+             + report.checks.current_medications + report.checks.mentions)
+    assert any(i.as_written == "tessaline" for i in shown)
+    for item in shown:
+        for c in item.checks:
+            if c.lock is LockKind.INTERACTION and item.as_written != "tessaline":
+                assert c.outcome is not Outcome.CLEAR, item.as_written
+    assert report.checks.released == []
+
+
+async def test_a_blank_name_proposal_does_not_downgrade_the_others(sources):
+    proposals = [_p("brantol"), _p("   ")]
+    outcome = await run_checks(req(proposals=proposals), sources, now=NOW)
+    report = _assemble(outcome, sources, opinion=_opinion(medication_proposals=proposals))
+    assert [i.as_written for i in report.checks.released] == ["brantol"]
+    assert _interaction_of(report, "brantol").outcome is Outcome.CLEAR
+
+
+async def test_an_item_whose_keys_are_all_inside_the_subjects_need_not_be_listed(sources):
+    # "duobrant" is brantol + mivarex, "tessaduo" is mivarex + tessaline: mivarex is shared
+    # and brantol's keys are all inside duobrant's, so brantol need not be listed for duobrant
+    proposals = [_p("duobrant")]
+    outcome = await run_checks(req(patient_text="NKDA.", extracted_medications=["brantol", "zorvane"],
+                                   proposals=proposals), sources, now=NOW)
+    duo = next(i for i in outcome.items if i.as_written == "duobrant")
+    clear = next(r for r in duo.results if r.lock is LockKind.INTERACTION)
+    brantol = next(i for i in outcome.items if i.as_written == "brantol")
+    zorvane = next(i for i in outcome.items if i.as_written == "zorvane")
+    assert clear.outcome is Outcome.CLEAR and clear.compared_item_ids == [zorvane.item_id]
+    assert brantol.item_id not in clear.compared_item_ids
+    report = _assemble(outcome, sources, opinion=_opinion(medication_proposals=proposals))
+    assert _interaction_of(report, "duobrant").outcome is Outcome.CLEAR

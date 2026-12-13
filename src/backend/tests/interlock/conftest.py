@@ -248,7 +248,18 @@ def assert_interlock_invariants(report, sources) -> None:
             assert all(r.source_id in source_ids for r in check.receipts)
 
     c = report.checks
-    for item in c.held + c.released + c.current_medications + c.mentions:
+    everything = c.held + c.released + c.current_medications + c.mentions
+    for item in everything:
+        for k in item.checks:
+            if k.lock is LockKind.INTERACTION and k.outcome is Outcome.CLEAR:
+                for other in everything:
+                    if other is item:
+                        continue
+                    if set(other.keys) - set(item.keys):
+                        assert other.item_id in k.compared_item_ids, (item.as_written, other.as_written)
+                    elif not other.keys:
+                        assert not other.as_written.strip(), (item.as_written, other.as_written)
+    for item in everything:
         for lock in (LockKind.INTERACTION, LockKind.ALLERGY):
             assert len([k for k in item.checks if k.lock is lock]) == 1, (item.as_written, lock)
         every_clear = all(k.outcome is Outcome.CLEAR for k in item.checks)

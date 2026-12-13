@@ -118,11 +118,33 @@ def _vetted(result: LockResult, allowed: tuple[LockKind, ...], subject_ok,
     return safe_not_checked(result.lock if result.lock in allowed else allowed[0], Reason.NO_VALID_RECEIPT)
 
 
-def _checked_item(item: ItemChecks, source_ids: set[str], run_started: datetime) -> CheckedItem:
+def _comparison_complete(item: ItemChecks, result: LockResult, others: Sequence[ItemChecks]) -> bool:
+    """A CLEAR interaction result must account for every other item the report prints:
+    an item with a key this one lacks must be listed as compared; an item with no keys
+    and a real name cannot have been compared at all; a blank name or a key set already
+    inside this one leaves nothing to compare."""
+    mine = set(item.keys)
+    compared = set(result.compared_item_ids)
+    for other in others:
+        theirs = set(other.keys)
+        if theirs - mine:
+            if other.item_id not in compared:
+                return False
+        elif not theirs and other.as_written.strip():
+            return False
+    return True
+
+
+def _checked_item(item: ItemChecks, source_ids: set[str], run_started: datetime,
+                  others: Sequence[ItemChecks] = ()) -> CheckedItem:
     subject = tuple(sorted(item.keys))
     checks = [_vetted(r, _REQUIRED_LOCKS, lambda rc: bool(subject) and rc.subject == subject,
                       source_ids, run_started)
               for r in item.results if r.lock in _REQUIRED_LOCKS]
+    checks = [safe_not_checked(c.lock, Reason.NO_VALID_RECEIPT)
+              if c.lock is LockKind.INTERACTION and c.outcome is Outcome.CLEAR
+              and not _comparison_complete(item, c, others) else c
+              for c in checks]
     present = {c.lock for c in checks}
     for lock in _REQUIRED_LOCKS:
         if lock not in present:
@@ -235,8 +257,9 @@ def assemble_report(
     effective = outcome if outcome is not None else _fallback_outcome(opinion, fallback_current, failure)
     source_ids = {s.id for s in sources}
 
-    items = [_checked_item(i, source_ids, run_started)
-             for i in (effective.items if not ran else _with_every_proposal(opinion, effective.items))]
+    shown = effective.items if not ran else _with_every_proposal(opinion, effective.items)
+    items = [_checked_item(i, source_ids, run_started, [o for o in shown if o is not i])
+             for i in shown]
     proposals = [i for i in items if i.group is ItemGroup.PROPOSAL]
     held = sorted((i for i in proposals if i.status is ItemStatus.HELD), key=_held_order)
     released = [i for i in proposals if i.status is ItemStatus.RELEASED]
