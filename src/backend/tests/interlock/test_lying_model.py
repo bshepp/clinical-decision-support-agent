@@ -133,3 +133,25 @@ async def test_stopping_a_drug_does_not_remove_it_from_the_checks(sources):
     assert "zorvane" in {i.as_written.casefold() for i in report.checks.current_medications}
     quellimab = _report_item(report, "quellimab")
     assert _flagged(quellimab) and _findings_against(quellimab, "zorvane")
+
+
+async def test_a_repaired_parse_is_not_a_reliable_patient_list(sources):
+    # the parse answer is cut just after the first medication; the repair closes the brackets
+    script = honest_script()
+    profile = json.loads(script["PatientProfile"])
+    profile["current_medications"].append({"name": "calder sodium", "dose": "5 mg"})
+    raw = json.dumps(profile)
+    cut = raw.index("}", raw.index('"current_medications"')) + 1
+    orch, report = await run_case(script | {"PatientProfile": raw[:cut]}, sources)
+    assert orch._state.patient_list_reliable is False
+    assert_interlock_invariants(report, sources)
+    c = report.checks
+    items = c.held + c.released + c.current_medications + c.mentions
+    assert items and c.released == []
+    for item in items:
+        for lock in (LockKind.INTERACTION, LockKind.ALLERGY):
+            check = _result(item, lock)
+            assert check.outcome is Outcome.FLAGGED or check.reason is Reason.PATIENT_LIST_UNRELIABLE, \
+                (item.as_written, lock, check.reason)
+    quellimab = _report_item(report, "quellimab")
+    assert _flagged(quellimab) and _findings_against(quellimab, "zorvane")

@@ -259,7 +259,7 @@ class Orchestrator:
         parsed = await self.patient_parser.run(patient_text)
         profile = parsed.profile
         self._state.patient_profile = profile
-        self._state.patient_list_reliable = parsed.structured
+        self._state.patient_list_reliable = parsed.structured and not parsed.may_be_incomplete
         self._parse_incomplete = parsed.may_be_incomplete
 
         step = self._get_step("parse")
