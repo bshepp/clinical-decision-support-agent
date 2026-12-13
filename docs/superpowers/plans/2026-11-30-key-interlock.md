@@ -231,7 +231,7 @@ git commit -m "feat(interlock): lock types and fixed wording"
 - Consumes: `SourceInfo` from Task 1.
 - Produces, in `app/interlock/sources.py`:
   - `class SourceUnavailable(Exception)`
-  - `ResolvedDrug` (frozen): `keys: tuple[str, ...]` (ingredient keys, sorted), `names: tuple[str, ...]` (same order)
+  - `ResolvedDrug` (frozen): `keys: tuple[str, ...]` (ingredient keys, sorted), `names: tuple[str, ...]` (same order). A validator rejects empty `keys` and `len(names) != len(keys)`: a resolved drug with nothing in it would let a lock clear without asking anything.
   - `ClassRef` (frozen): `id: str`, `name: str`
   - `InteractionRow` (frozen): `a: str`, `b: str`, `a_name: str`, `b_name: str`, `level: str`
   - `GuidelineEntry` (frozen): `id: str`, `title: str`, `source: str`, `text: str`, `url: Optional[str] = None`
@@ -253,7 +253,7 @@ git commit -m "feat(interlock): lock types and fixed wording"
   "ingredients": {"k1": "zorvane", "k2": "quellimab", "k3": "brantol", "k4": "mivarex",
                   "k5": "tessaline", "k6": "oduvir", "k7": "halcetin", "k8": "prunavir",
                   "k9": "calder sodium"},
-  "names": {"zorvex": ["k1"], "duobrant": ["k3", "k4"]},
+  "names": {"zorvex": ["k1"], "duobrant": ["k3", "k4"], "tessaduo": ["k4", "k5"]},
   "class_names": {"vantamides": [{"id": "c1", "name": "Vantamides"}]},
   "class_data": {"k1": [], "k3": [], "k9": [],
                  "k4": [{"id": "c1", "name": "Vantamides"}],
@@ -464,13 +464,13 @@ git commit -m "feat(interlock): deterministic drug-name and allergy text scan"
 
 **Files:**
 - Create: `app/interlock/locks.py`
-- Modify: `tests/interlock/conftest.py` (add `NOW`, `checked`, `StubCorpus`, `FaultySource`)
+- Modify: `tests/interlock/conftest.py` (add `NOW`, `checked`, `StubCorpus`, `FaultySource`), `tests/interlock/fixtures/fixture_directory.json` (the `tessaduo` combination)
 - Test: `tests/interlock/test_interaction_lock.py`, `test_allergy_lock.py`, `test_quote_lock.py`
 
 **Interfaces:**
 - Consumes: Tasks 1 to 3.
 - Produces, in `locks.py`:
-  - `CheckedDrug` (frozen): `item_id: str`, `as_written: str`, `resolved: Optional[ResolvedDrug]`, `unresolved_reason: Optional[Reason]`
+  - `CheckedDrug` (frozen): `item_id: str`, `as_written: str`, `resolved: Optional[ResolvedDrug]`, `unresolved_reason: Optional[Reason]`. A validator requires exactly one of `resolved` and `unresolved_reason` to be set.
   - `Allergen` (frozen): `as_written: str`, `ingredient: Optional[ResolvedDrug]`, `classes: tuple[ClassRef, ...]`, `alias_used: Optional[str]`; property `resolved -> bool` (ingredient or classes present)
   - `AllergyRecord` (frozen): `allergens: tuple[Allergen, ...]`, `no_known_phrase: Optional[str]`, `reliable: bool`, `error: Optional[Reason] = None`
   - `PATIENT_NOTE_SOURCE = SourceInfo(id="patient-note", version="this request", licence="n/a", standing="the text submitted with this request, searched by code for a no-known-allergies statement")`
@@ -480,7 +480,7 @@ git commit -m "feat(interlock): deterministic drug-name and allergy text scan"
   - `async def allergy_lock(subject: CheckedDrug, record: AllergyRecord, directory: Optional[DrugDirectory], *, enabled: bool, now: datetime) -> LockResult`
   - `def normalise_quote(text: str) -> str`
   - `def quote_lock(cited_id: str, quoted_text: str, corpus: Optional[QuoteSource], *, unavailable: Optional[Reason], now: datetime) -> LockResult`
-- Produces, in `conftest.py`: `NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)`; `async def checked(directory, item_id: str, name: str) -> CheckedDrug`; `StubCorpus` holding one entry (`id="g1"`, `title="Fixture Guideline"`, `source="Fixture Society"`, `text="Target BP <130/80 for most adults. Use a thiazide — or an ACE inhibitor — first line."`, with `info.id == "fixture-corpus"`); `FaultySource(inner, error: Exception)`, a wrapper whose every method raises `error`.
+- Produces, in `conftest.py`: `NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)`; `async def checked(directory, item_id: str, name: str) -> CheckedDrug`; `StubCorpus` holding two entries, with `info.id == "fixture-corpus"`: `id="g1"`, `title="Fixture Guideline"`, `source="Fixture Society"`, `text="Target BP <130/80 for most adults. Use a thiazide — or an ACE inhibitor — first line."`; and `id="g2"`, `title="Fixture Guideline Two"`, `source="Fixture Society"`, `text="Contraindicated in non-pregnant adults with untreated hypertension."`; `FaultySource(inner, error: Exception)`, a wrapper whose every method raises `error`.
 
 - [ ] **Step 1: Write the failing tests**, one parametrised case per row. `others` items get ids `o1`, `o2`, in order. `S` is the fixture interaction source, `D` the fixture directory.
 
@@ -488,7 +488,7 @@ Interaction lock:
 
 | Row | Subject | Others | Setup | Outcome, reason | Also assert |
 |---|---|---|---|---|---|
-| I1 | zorvane | brantol | | CLEAR, `NO_INTERACTION_LISTED` | one receipt, `source_id == "fixture-interactions"`; `text == "no interaction listed with brantol"`; `compared_item_ids == ["o1"]` |
+| I1 | zorvane | brantol | | CLEAR, `NO_INTERACTION_LISTED` | one receipt, `source_id == "fixture-interactions"`, `source_version == "1"`, `looked_up_at == NOW`; `text == "no interaction listed with brantol"`; `compared_item_ids == ["o1"]` |
 | I2 | zorvane | quellimab | | FLAGGED, `INTERACTION_LISTED` | `findings[0].other_name == "quellimab"`, `severity == "Major"`, `other_item_id == "o1"`; one receipt |
 | I3 | mivarex | tessaline | | FLAGGED | a row flags although the pair is not covered |
 | I4 | zorvane | quellimab, nembrocin | | FLAGGED | `unchecked_item_ids == ["o2"]` |
@@ -504,6 +504,8 @@ Interaction lock:
 | I14 | Duobrant | tessaline | | FLAGGED | `findings[0].subject_name == "mivarex"` (Review Focus 1) |
 | I15 | Zorvex | zorvane, brantol | | CLEAR | `compared_item_ids == ["o2"]`; with others = zorvane only: NOT_CHECKED, `NOTHING_TO_COMPARE` (Review Focus 2) |
 | I16 | zorvane | brantol | `FaultySource(S, SourceUnavailable())`, then `FaultySource(S, ValueError())` | NOT_CHECKED, `SOURCE_ERROR` | no exception escapes |
+| I17 | tessaline | Tessaduo | | FLAGGED | the combination shares tessaline with the subject, and its other ingredient is still compared: `findings[0].other_name == "mivarex"`; `compared_item_ids == ["o1"]` |
+| I18 | mivarex | Duobrant | | CLEAR | the shared ingredient is set aside, brantol is still compared: `text == "no interaction listed with brantol"`; `compared_item_ids == ["o1"]` |
 
 Allergy lock (`rec(...)` means `await resolve_allergies([...], phrase, True, D)`):
 
@@ -543,11 +545,17 @@ Quote lock (corpus is `StubCorpus`, `unavailable=None` unless stated):
 | Q8 | nope | `Target BP <130/80 for most adults.` | NOT_CHECKED, `ENTRY_NOT_FOUND` |
 | Q9 | g1 | any, `corpus=None`, `unavailable=Reason.RETRIEVAL_FAILED` | NOT_CHECKED, `RETRIEVAL_FAILED`; likewise `TURNED_OFF`; with `unavailable=None`: `SOURCE_NOT_INSTALLED` |
 | Q10 | g1 | any, `FaultySource(corpus, SourceUnavailable())` | NOT_CHECKED, `SOURCE_ERROR` |
+| Q11 | g1 | `arget BP <130/80 for most adults.` | FLAGGED (starts inside a word) |
+| Q12 | g1 | `Target BP <130/80 for most adult` | FLAGGED (ends inside a word) |
+| Q13 | g2 | `indicated in non-pregnant adults with untreated hypertension.` | FLAGGED (starts inside "Contraindicated": the opposite meaning) |
+| Q14 | g2 | `pregnant adults with untreated hypertension.` | FLAGGED (starts after the hyphen of "non-pregnant") |
+| Q15 | g2 | `Contraindicated in non-pregnant adults with untreated hypertension` | CLEAR (whole words; the closing full stop may be left off) |
 
 Three more tests:
 
 - `test_receipt_is_only_built_in_locks` walks every `.py` under `app/` with `ast` and asserts that calls to the name `Receipt` occur only in `app/interlock/locks.py`.
-- `test_interlock_package_stands_alone` walks every `.py` under `app/interlock/` with `ast` and asserts that every `app.` import starts with `app.interlock`.
+- `test_interlock_package_stands_alone` walks every `.py` under `app/interlock/` with `ast` and asserts that every `app.` import starts with `app.interlock` and that no relative import reaches above the package (`level > 1`).
+- `test_illegal_states_cannot_be_built`: `ResolvedDrug(keys=(), names=())` and `ResolvedDrug(keys=("k1",), names=())` raise `ValidationError`; so do a `CheckedDrug` with neither `resolved` nor `unresolved_reason`, and one with both.
 - `test_resolve_drug_reasons`: `directory=None` gives `unresolved_reason == Reason.SOURCE_NOT_INSTALLED`; a `FaultySource` directory raising `SourceUnavailable` or `ValueError` gives `SOURCE_ERROR`; `"nembrocin"` gives `NAME_NOT_RECOGNISED`; `"Zorvex"` gives `resolved.keys == ("k1",)` and `unresolved_reason is None`. `as_written` is kept exactly as passed in.
 
 - [ ] **Step 2: Run them and see them fail**
@@ -560,10 +568,10 @@ Expected: `No module named 'app.interlock.locks'`.
 `interaction_lock`, first matching rule wins:
 
 1. `not enabled` → `TURNED_OFF`. 2. `source is None` → `SOURCE_NOT_INSTALLED`. 3. Subject unresolved → its `unresolved_reason`. When that reason is `SOURCE_NOT_INSTALLED` (no drug directory), pass `kind="drug-name"` so the text reads `no drug-name source installed`. The allergy lock does the same.
-4. Drop every other that shares an ingredient key with the subject. If none remain → `NOTHING_TO_COMPARE`.
-5. For every remaining resolved other, and every (subject key, other key) pair where the source knows both, collect `source.rows`. Any row → FLAGGED, one `Finding` per row; `unchecked_item_ids` lists the others that were unresolved, unknown to the source or not covered.
+4. A drug is never compared with itself, but only the shared ingredient is set aside, never the whole item: for each resolved other, the keys to compare are its keys minus the subject's keys. An other with no keys left is the same drug and is dropped. An other with keys left stays (a combination product that contains the subject still has its other ingredients compared). If no others remain → `NOTHING_TO_COMPARE`.
+5. For every remaining resolved other, and every (subject key, other key to compare) pair where the source knows both, collect `source.rows`. Any row → FLAGGED, one `Finding` per row; `unchecked_item_ids` lists the others that were unresolved, unknown to the source or not covered.
 6. `not list_reliable` → `PATIENT_LIST_UNRELIABLE`. 7. Any other unresolved → `COMPARISON_NOT_RECOGNISED`. 8. Any key unknown to the source → `DRUG_NOT_IN_SOURCE` (`names` = the directory's names for them, joined with `, `). 9. Any pair not covered → `PAIR_NOT_COVERED` (`pair` = `"<subject name> + <other name>"` for the first such pair).
-10. Otherwise CLEAR. `others` in the text is the others' directory names joined with `, `.
+10. Otherwise CLEAR. `others` in the text is the directory names of the ingredients that were compared, joined with `, `.
 
 A CLEAR or FLAGGED result carries exactly one receipt: `query` names every key pair asked, `summary` is the result text, `digest` is `digest_of` the pairs and rows.
 
@@ -578,7 +586,7 @@ A CLEAR or FLAGGED result carries exactly one receipt: `query` names every key p
 
 `resolve_allergies` drops entries for which `is_no_allergy_placeholder` is true, then for each remaining entry tries, in order: the alias table (then `resolve_class` on the alias target), `directory.resolve`, `directory.resolve_class`. A directory error sets `error=Reason.SOURCE_ERROR`; `directory is None` sets `error=Reason.SOURCE_NOT_INSTALLED`.
 
-`normalise_quote`: map `‘ ’` to `'`, `“ ”` to `"`, `– —` to `-`; collapse all whitespace runs (including ` `) to one space; strip; casefold. Nothing else. `quote_lock`, first matching rule wins: `unavailable` set → that reason, whether or not a corpus was passed; corpus None → `SOURCE_NOT_INSTALLED`; fewer than five whitespace-separated tokens → `QUOTE_TOO_SHORT`; entry missing → `ENTRY_NOT_FOUND`; normalised quote is a substring of the normalised entry text → CLEAR; otherwise FLAGGED. Both CLEAR and FLAGGED carry one receipt whose digest is of the entry text.
+`normalise_quote`: map `‘ ’` to `'`, `“ ”` to `"`, `– —` to `-`; collapse all whitespace runs (including ` `) to one space; strip; casefold. Nothing else. `quote_lock`, first matching rule wins: `unavailable` set → that reason, whether or not a corpus was passed; corpus None → `SOURCE_NOT_INSTALLED`; fewer than five whitespace-separated tokens → `QUOTE_TOO_SHORT`; entry missing → `ENTRY_NOT_FOUND`; the normalised quote occurs in the normalised entry text on whole-word boundaries → CLEAR; otherwise FLAGGED. Whole-word boundaries: some occurrence starts at the start of the text or right after whitespace or one of `( [ " '`, and ends at the end of the text or right before whitespace or one of `. , ; : ! ? ) ] " '`. A plain substring test is not enough: it would find "indicated in ..." inside "Contraindicated in ...". Both CLEAR and FLAGGED carry one receipt whose digest is of the entry text.
 
 Each lock body sits inside `try/except Exception` that returns `not_checked(lock, Reason.SOURCE_ERROR)`.
 
