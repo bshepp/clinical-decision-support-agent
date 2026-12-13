@@ -1,5 +1,7 @@
 # Clinical Decision Support Agent — Architecture
 
+> **Read this first.** The system now has a key interlock: the model only proposes, and a medication is released only after a lookup in a trusted source. The pipeline has seven steps, and the last one (`final_checks`) re-runs every lookup on the final text; the report is then assembled by code, not written by the model. The design and its amendments are in [superpowers/specs/2026-11-25-key-interlock-design.md](superpowers/specs/2026-11-25-key-interlock-design.md), and the README section "Key interlock" says what it does not prove. The sections below that describe drug interaction checking through OpenFDA and RxNorm, a six-step pipeline and a model-written `CDSReport` describe the system before the interlock. Where they differ from the spec, the spec is right and they are superseded.
+
 ## The Problem
 
 **Current workflow (painful, error-prone):**
