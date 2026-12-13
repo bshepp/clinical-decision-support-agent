@@ -388,7 +388,8 @@ def test_no_known_allergies_phrases():
     for t in ["NKDA", "No known drug allergies.", "Allergies: none", "Allergies: NKA",
               "denies any drug allergies", "no known allergies"]:
         assert states_no_known_allergies(t), t
-    for t in ["allergic to zorvane", "no known history of asthma", ""]:
+    for t in ["allergic to zorvane", "no known history of asthma", "", "Allergies: nilotinib",
+              "Allergies: nonetheless unclear"]:
         assert states_no_known_allergies(t) is None, t
 
 def test_placeholders():
@@ -402,6 +403,31 @@ def test_allergy_context_takes_names_from_sentences_about_allergy():
 
 def test_negated_allergy_sentence_still_widens():                      # Review Focus 4
     assert allergy_context_names("No allergy to quellimab.", DrugNameScanner(NAMES)) == ["quellimab"]
+
+def test_a_name_starting_inside_a_longer_match_is_still_found():
+    s = DrugNameScanner(["calder sodium", "sodium brantate", "zorvane"], stoplist=())
+    assert s.names_in("calder sodium brantate") == ["calder sodium", "sodium brantate"]
+
+def test_allergy_list_under_a_header_is_allergy_context():
+    text = "Allergies:\n- quellimab (rash)\n- sulfa\n\nMedications:\n- zorvane"
+    assert allergy_context_names(text, DrugNameScanner(NAMES)) == ["quellimab", "sulfa"]
+
+def test_allergy_list_ends_at_the_next_section_header():
+    text = "ALLERGIES:\nquellimab\nMedications:\nzorvane\ntessaline"
+    assert allergy_context_names(text, DrugNameScanner(NAMES)) == ["quellimab"]
+
+def test_allergen_lines_with_their_own_colon_stay_in_the_list():
+    text = "Allergies:\nQuellimab: anaphylaxis\nTessaline: rash\nPlan: start zorvane"
+    assert allergy_context_names(text, DrugNameScanner(NAMES)) == ["quellimab", "tessaline"]
+
+def test_bulleted_lines_continue_an_allergy_line():
+    text = "Allergies: quellimab\n- tessaline\nTakes zorvane daily."
+    assert allergy_context_names(text, DrugNameScanner(NAMES)) == ["quellimab", "tessaline"]
+
+def test_semicolons_and_numbered_items_stay_in_the_allergy_sentence():
+    s = DrugNameScanner(NAMES)
+    assert allergy_context_names("Allergies: quellimab (rash); sulfa (hives). Takes zorvane.", s) == ["quellimab", "sulfa"]
+    assert allergy_context_names("Allergies: 1. quellimab 2. tessaline", s) == ["quellimab", "tessaline"]
 ```
 
 - [ ] **Step 2: Run them and see them fail**
@@ -411,7 +437,11 @@ Expected: `No module named 'app.interlock.scan'`.
 
 - [ ] **Step 3: Implement `scan.py`**
 
-A word boundary is "not preceded or followed by a letter or digit". The vocabulary can reach about 20,000 names, so tokenise the text and look token n-grams up in a dict; do not build one large regex alternation. A sentence ends at `.`, `;` or a newline. A sentence is about allergy when it contains `allerg` or `anaphyla`, case-insensitive. `states_no_known_allergies` matches, case-insensitive: `\bNKDA\b`, `\bNKA\b`, `no known (drug |medication )?allergies`, `denies (any )?(drug |medication )?allergies`, `allergies:\s*(none|nil|no known|nka|nkda)`.
+A word boundary is "not preceded or followed by a letter or digit". The vocabulary can reach about 20,000 names, so tokenise the text and look token n-grams up in a dict; do not build one large regex alternation. At each start position the longest name wins, and the scan then moves on by one token, not past the match, so a name that starts inside a longer match is still reported.
+
+Allergy context is the union of two things. (a) Sentences: a sentence ends at a newline, or at a `.` that is followed by whitespace or the end of the text and does not directly follow a digit (so `1.` list numbers and decimals do not split). A `;` does not end a sentence. A sentence is about allergy when it contains `allerg` or `anaphyla`, case-insensitive. (b) Lists: a line containing an allergy header (`allerg`, then up to 40 characters that are not `:`, `.`, `;` or a newline, then `:`) opens a list. If nothing but whitespace follows the colon, every following line is allergy context. If text follows the colon, only following lines that start with a list marker (`-`, `*`, `•`, `1.`, `1)`) are. Either way the list ends at the first of: a blank line; a line that is only a label and a colon; a line that starts with one of `SECTION_LABELS` followed by a colon. `SECTION_LABELS` is a module constant (casefolded): medications, medication, meds, current medications, current meds, home medications, home meds, medication list, pmh, past medical history, medical history, history, hpi, history of present illness, social history, family history, surgical history, psh, vitals, vital signs, labs, laboratory, lab results, exam, physical exam, examination, assessment, plan, assessment and plan, impression, diagnosis, diagnoses, problem list, problems, chief complaint, cc, ros, review of systems, imaging, procedures, immunizations, vaccinations. A list that runs on into an unlabelled section over-reads it as allergies; that is the accepted direction, and the report shows the allergies as written.
+
+`states_no_known_allergies` matches, case-insensitive: `\bNKDA\b`, `\bNKA\b`, `no known (drug |medication )?allergies`, `denies (any )?(drug |medication )?allergies`, `allergies:\s*(none|nil|no known|nka|nkda)\b`. The closing `\b` matters: without it "Allergies: nilotinib" reads as "nil".
 
 - [ ] **Step 4: Run the tests**
 
