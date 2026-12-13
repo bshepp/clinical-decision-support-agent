@@ -24,6 +24,9 @@ ROWS = [
     ("Q13", "g2", "indicated in non-pregnant adults with untreated hypertension.", F, Reason.QUOTE_NOT_IN_ENTRY),
     ("Q14", "g2", "pregnant adults with untreated hypertension.", F, Reason.QUOTE_NOT_IN_ENTRY),
     ("Q15", "g2", "Contraindicated in non-pregnant adults with untreated hypertension", C, Reason.QUOTE_MATCHES),
+    ("Q16", "g3", "Keep the dose below 7", F, Reason.QUOTE_NOT_IN_ENTRY),
+    ("Q17", "g3", "mg in adults who can", F, Reason.QUOTE_NOT_IN_ENTRY),
+    ("Q18", "g3", "Keep the dose below 7.5 mg in adults who can\u2019t tolerate more", C, Reason.QUOTE_MATCHES),
     ("Q8", "nope", "Target BP <130/80 for most adults.", N, Reason.ENTRY_NOT_FOUND),
 ]
 

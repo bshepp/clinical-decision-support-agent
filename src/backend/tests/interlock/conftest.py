@@ -46,6 +46,9 @@ class StubCorpus:
             GuidelineEntry(
                 id="g2", title="Fixture Guideline Two", source="Fixture Society",
                 text="Contraindicated in non-pregnant adults with untreated hypertension."),
+            GuidelineEntry(
+                id="g3", title="Fixture Guideline Three", source="Fixture Society",
+                text="Keep the dose below 7.5 mg in adults who can't tolerate more."),
         ]
         self._entries = {e.id: e for e in entries}
 

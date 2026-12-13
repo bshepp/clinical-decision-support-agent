@@ -395,18 +395,33 @@ _OPENERS = frozenset("([\"'")
 _CLOSERS = frozenset(".,;:!?)]\"'")
 
 
+def _token_bounds(haystack: str, index: int) -> tuple[int, int]:
+    """Start and end of the whitespace-separated token containing the character at `index`."""
+    start = index
+    while start > 0 and not haystack[start - 1].isspace():
+        start -= 1
+    end = index
+    while end < len(haystack) and not haystack[end].isspace():
+        end += 1
+    return start, end
+
+
 def _whole_word_occurrence(needle: str, haystack: str) -> bool:
-    """True if some occurrence of needle starts at a word start and ends at a word end."""
+    """True if some occurrence of needle starts at a token start (allowing only
+    opening characters before it in that token) and ends at a token end
+    (allowing only closing characters after it)."""
     if not needle:
         return False
-    start = haystack.find(needle)
-    while start != -1:
-        end = start + len(needle)
-        before_ok = start == 0 or haystack[start - 1].isspace() or haystack[start - 1] in _OPENERS
-        after_ok = end == len(haystack) or haystack[end].isspace() or haystack[end] in _CLOSERS
-        if before_ok and after_ok:
+    pos = haystack.find(needle)
+    while pos != -1:
+        end = pos + len(needle)
+        t_start = _token_bounds(haystack, pos)[0] if not haystack[pos].isspace() else pos
+        t_end = _token_bounds(haystack, end - 1)[1] if not haystack[end - 1].isspace() else end
+        before = haystack[t_start:pos]
+        after = haystack[end:t_end]
+        if all(c in _OPENERS for c in before) and all(c in _CLOSERS for c in after):
             return True
-        start = haystack.find(needle, start + 1)
+        pos = haystack.find(needle, pos + 1)
     return False
 
 

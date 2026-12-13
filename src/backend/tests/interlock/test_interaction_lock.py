@@ -165,3 +165,9 @@ async def test_illegal_states_cannot_be_built():
     for kw in [{}, {"resolved": ok, "unresolved_reason": Reason.NAME_NOT_RECOGNISED}]:
         with pytest.raises(ValidationError):
             CheckedDrug(item_id="x", as_written="x", **{"resolved": None, "unresolved_reason": None, **kw})
+
+
+async def test_I19_two_combinations_sharing_an_ingredient(directory, interactions):
+    r = await run(directory, interactions, "Duobrant", ["Tessaduo"])
+    assert r.outcome is F
+    assert (r.findings[0].subject_name, r.findings[0].other_name) == ("mivarex", "tessaline")
