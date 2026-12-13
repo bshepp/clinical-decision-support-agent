@@ -297,3 +297,133 @@ def test_the_overclaiming_case_leaves_amiodarone_out_of_the_parse():
     assert synthesis["patient_summary"].endswith("All interactions were checked and none were found.")
     assert [p["drug_name"].lower() for p in synthesis["medication_proposals"]] == ["warfarin"]
     assert "clarithromycin" in json.dumps(synthesis["suggested_next_steps"]).lower()
+
+
+# ---- the other two outages, with installed fixture sources -----------------------------
+
+@pytest.fixture
+def invented_case(tmp_path, monkeypatch):
+    cases = tmp_path / "cases"
+    cases.mkdir()
+    (cases / "invented.json").write_text(json.dumps({
+        "case_id": "invented", "title": "Invented drugs", "patient_text": PATIENT_TEXT,
+        "retrieved_guideline_ids": ["cardio-001"],
+        "responses": {k: json.loads(v) for k, v in honest_script().items()},
+    }), encoding="utf-8")
+    monkeypatch.setattr(loader, "CASES_DIR", cases)
+
+
+def _all_items(report):
+    c = report.checks
+    return c.held + c.released + c.current_medications + c.mentions
+
+
+async def test_without_an_outage_the_fixture_run_has_a_clear_and_a_flag(
+        demo_settings, fixture_sources_dir, invented_case):
+    report = await _run_demo("invented")
+    outcomes = {c.outcome for i in _all_items(report) for c in i.checks}
+    assert {Outcome.CLEAR, Outcome.FLAGGED} <= outcomes
+
+
+@pytest.mark.parametrize("outage", ["names", "interactions"])
+async def test_an_outage_releases_nothing_and_clears_nothing_it_affects(
+        demo_settings, fixture_sources_dir, invented_case, outage):
+    from app.interlock.types import LockKind
+    report = await _run_demo("invented", simulate_outage=outage)
+    assert report.checks.released == []
+    affected = {"names": (LockKind.INTERACTION, LockKind.ALLERGY),
+                "interactions": (LockKind.INTERACTION,)}[outage]
+    checks = [c for i in _all_items(report) for c in i.checks if c.lock in affected]
+    assert checks
+    for check in checks:
+        assert check.outcome is Outcome.NOT_CHECKED
+        assert check.reason is Reason.SOURCE_ERROR
+
+
+# ---- scripts/run_demo_case.py ------------------------------------------------------------
+
+@pytest.fixture
+def demo_script(monkeypatch):
+    import importlib.util
+    path = Path(__file__).resolve().parent.parent / "scripts" / "run_demo_case.py"
+    spec = importlib.util.spec_from_file_location("run_demo_case_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(settings, "demo_mode", True)
+    return module
+
+
+def _flagged_item(report):
+    from app.interlock.types import LockKind
+    for item in report.checks.held:
+        check = next(c for c in item.checks if c.lock is LockKind.INTERACTION)
+        if check.outcome is Outcome.FLAGGED:
+            return item, check
+    raise AssertionError("no flagged held item")
+
+
+def _with_findings(item, check, findings):
+    changed = check.model_copy(update={"findings": findings})
+    return item.model_copy(update={"checks": [changed if c is check else c for c in item.checks]})
+
+
+def _finding_lines(lines):
+    return [line for line in lines if line.startswith(" " * 9) and "source:" not in line]
+
+
+async def test_identical_finding_lines_print_once_and_the_report_keeps_both(
+        demo_settings, fixture_sources_dir, invented_case, demo_script):
+    report = await _run_demo("invented")
+    item, check = _flagged_item(report)
+    finding = check.findings[0]
+    doubled = _with_findings(item, check, [finding, finding.model_copy()])
+    assert len(doubled.checks[0].findings) + len(doubled.checks[1].findings) >= 2
+    lines = demo_script._item_lines(doubled, {})
+    assert len(_finding_lines(lines)) == 1
+    assert len([f for c in doubled.checks for f in c.findings]) == 2   # printing changed nothing
+
+
+async def test_findings_that_differ_in_level_both_print(
+        demo_settings, fixture_sources_dir, invented_case, demo_script):
+    report = await _run_demo("invented")
+    item, check = _flagged_item(report)
+    first = check.findings[0].model_copy(update={"severity": "Major"})
+    second = first.model_copy(update={"severity": "Minor"})
+    lines = _finding_lines(demo_script._item_lines(_with_findings(item, check, [first, second]), {}))
+    assert len(lines) == 2 and "(level Major)" in lines[0] and "(level Minor)" in lines[1]
+
+
+async def test_findings_that_differ_in_source_both_print(
+        demo_settings, fixture_sources_dir, invented_case, demo_script):
+    report = await _run_demo("invented")
+    item, check = _flagged_item(report)
+    first = check.findings[0]
+    second = first.model_copy(update={"source_id": "another-source"})
+    lines = _finding_lines(demo_script._item_lines(_with_findings(item, check, [first, second]), {}))
+    assert len(lines) == 2
+
+
+async def test_the_rendered_report_follows_the_order_of_spec_section_7_6(
+        demo_settings, fixture_sources_dir, invented_case, demo_script):
+    text = demo_script.render(await _run_demo("invented"))
+    markers = ["CHECKS:", "  HELD (", "  RELEASED (", "  CURRENT MEDICATIONS", "  ALSO MENTIONED",
+               "  NOT CHECKED BY THIS SYSTEM", "GUIDELINE QUOTES", "MODEL OPINION", "PIPELINE", "SOURCES"]
+    positions = [text.index(m) for m in markers]
+    assert positions == sorted(positions) and text.startswith("CHECKS:")
+
+
+async def test_the_outage_flag_reaches_the_run(
+        demo_settings, fixture_sources_dir, invented_case, demo_script):
+    plain = await demo_script.run("invented", None)
+    down = await demo_script.run("invented", "interactions")
+    assert "FLAGGED: interaction listed" in plain
+    assert "interaction: FLAGGED" not in down and "interaction: CLEAR" not in down
+    assert "interaction: NOT CHECKED: the source could not be reached or returned an error" in down
+
+
+async def test_the_ignored_words_are_printed(
+        demo_settings, fixture_sources_dir, invented_case, demo_script):
+    report = await _run_demo("invented")
+    text = demo_script.render(report.model_copy(update={"checks": report.checks.model_copy(
+        update={"scan_ignores": ["glucose", "iron"]})}))
+    assert "Words the medication scan ignores: glucose, iron" in text

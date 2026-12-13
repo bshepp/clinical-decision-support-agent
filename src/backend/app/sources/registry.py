@@ -61,7 +61,7 @@ def load_sources(data_dir: Optional[Path] = None, *,
 
     directory: Optional[DrugDirectory] = None
     table_directory = root / "rxnav" / "directory.json"
-    if table_directory.exists():      # a table in place of RxNav: used by tests
+    if table_directory.exists():      # a directory table in the rxnav folder is used instead of RxNav, whenever the file exists
         try:
             directory = TableDrugDirectory(table_directory)
         except SourceUnavailable:

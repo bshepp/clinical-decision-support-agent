@@ -99,24 +99,28 @@ async def _run_case(case, sources) -> list[str]:
     return unreached
 
 
-async def warm_demo_cases(sources_dir: Path) -> None:
+async def warm_demo_cases(sources_dir: Path) -> dict[str, list[str]]:
     """Run each bundled demo case once with the online directory, so that every name a run
     looks up is cached and the cases then run offline. An unreached lookup is retried; the
-    cache keeps what already succeeded."""
+    cache keeps what already succeeded. Returns the cases that still had unreached lookups,
+    with the item names, so the caller can exit non-zero."""
     from app.demo.loader import list_demo_cases
     from app.sources.registry import load_sources
 
+    failed: dict[str, list[str]] = {}
     for case in list_demo_cases():
         for attempt in range(RETRIES):
             sources = load_sources(sources_dir, offline=False)
             unreached = await _run_case(case, sources)
             if not unreached:
+                print(f"cached the lookups of demo case {case.case_id}", flush=True)
                 break
             await asyncio.sleep(2 * (attempt + 1))
         else:
+            failed[case.case_id] = unreached
             print(f"demo case {case.case_id}: lookups still unreached for {unreached}; rerun",
                   file=sys.stderr)
-        print(f"cached the lookups of demo case {case.case_id}", flush=True)
+    return failed
 
 
 async def main(sources_dir: Path) -> int:
@@ -162,7 +166,7 @@ async def main(sources_dir: Path) -> int:
 
     for target in sorted(set(ALLERGY_CLASS_ALIASES.values())):
         await _retry(lambda: directory.resolve_class(target))
-    await warm_demo_cases(sources_dir)
+    failed = await warm_demo_cases(sources_dir)
 
     unresolved = sorted(name for ident, name in ident_name.items() if key_of[ident] is None)
     homes = sum(1 for d in index["drugs"].values() if d["home"])
@@ -179,6 +183,10 @@ async def main(sources_dir: Path) -> int:
     print(f"pairs left out: {index['pairs_left_out']}")
     print(f"Published total is about {PUBLISHED_PAIR_COUNT} pairs; "
           f"this install has {len(index['rows'])}.")
+    if failed:
+        print(f"demo cases not fully cached: {', '.join(sorted(failed))}; rerun this script",
+              file=sys.stderr)
+        return 1
     return 0
 
 

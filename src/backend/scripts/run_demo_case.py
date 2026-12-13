@@ -72,6 +72,8 @@ def render(report: InterlockedReport) -> str:
         out.append("  Allergies as written: " + "; ".join(c.allergies_as_written))
     if c.scan_note:
         out.append("  " + c.scan_note)
+    if c.scan_ignores:
+        out.append("  Words the medication scan ignores: " + ", ".join(c.scan_ignores))
     out.append("")
     out.append("GUIDELINE QUOTES")
     if not report.quotes:
