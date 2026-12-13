@@ -95,16 +95,27 @@ _NO_ALLERGY_PATTERNS = [
         r"\bNKA\b",
         r"\bno known (?:drug |medication )?allergies\b",
         r"\bdenies (?:any )?(?:drug |medication )?allergies\b",
-        r"\ballergies:\s*(?:none|nil|no known|nka|nkda)\b",
+        r"\ballergies:\s*(?:none(?: known)?|nil(?: known)?|no known|nka|nkda)(?=\s*(?:[.;,\n]|$))",
     )
 ]
 
 
+_EXCEPTION_WORDS = re.compile(
+    r"\b(?:except|other than|apart from|aside from|besides|but)\b", re.IGNORECASE
+)
+
+
 def states_no_known_allergies(text: str) -> Optional[str]:
-    """The matched phrase if the text says there are no known allergies."""
+    """The matched phrase if the text says there are no known allergies.
+    A statement with an exception in the same sentence ("NKDA except codeine")
+    is not one: this is the only path that can clear an empty allergy list."""
     for pattern in _NO_ALLERGY_PATTERNS:
         m = pattern.search(text)
         if m:
+            end = _SENTENCE_END.search(text, m.end())
+            rest = text[m.end():end.start() if end else len(text)]
+            if _EXCEPTION_WORDS.search(rest):
+                return None
             return m.group(0)
     return None
 

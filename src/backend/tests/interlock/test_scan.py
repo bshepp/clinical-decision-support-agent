@@ -44,10 +44,13 @@ def test_distinct_names_in_first_appearance_order():
 
 def test_no_known_allergies_phrases():
     for t in ["NKDA", "No known drug allergies.", "Allergies: none", "Allergies: NKA",
-              "denies any drug allergies", "no known allergies"]:
+              "denies any drug allergies", "no known allergies", "Allergies: none known.",
+              "Allergies: NKDA. Presents with fatigue but no fever."]:
         assert states_no_known_allergies(t), t
     for t in ["allergic to zorvane", "no known history of asthma", "", "Allergies: nilotinib",
-              "Allergies: nonetheless unclear"]:
+              "Allergies: nonetheless unclear", "Allergies: none except sulfa",
+              "Allergies: no known penicillin allergy", "NKDA except codeine",
+              "No known drug allergies other than quellimab", "NKDA but reports a rash with tessaline"]:
         assert states_no_known_allergies(t) is None, t
 
 
