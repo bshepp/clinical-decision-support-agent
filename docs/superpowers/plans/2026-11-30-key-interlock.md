@@ -20,7 +20,7 @@
 - No class passed as `response_model` may contain a status, outcome, receipt, source, warning or caveat field. `InterlockedReport` is never a `response_model`.
 - `Receipt(...)` is constructed only inside `app/interlock/locks.py`.
 - No lock function raises. Any exception inside a lock becomes `not_checked`.
-- RxNav: exact-name search only (`search=2`). Never call `approximateTerm`. At most 20 requests per second. Cache only HTTP 200 answers with the expected shape.
+- RxNav: exact or normalized name match only (`search=2`, RxNav's "exact or normalized" setting). Never call `approximateTerm`. At most 20 requests per second. Cache only HTTP 200 answers with the expected shape.
 - The proof suite (`tests/interlock/`) and demo mode run with no network and no GPU endpoint. Fixture drug names are invented and must stay invented.
 - A test in `tests/interlock/` may patch a lock, `run_checks` or `assemble_report` only to raise, to sleep, or to pass the call through to the real function. It never makes one return a made-up value.
 - Nothing under `app/interlock/` imports from any other part of `app/`. Nothing under `app/sources/` imports from `app/models/`, `app/tools/` or `app/agent/`.
@@ -2068,3 +2068,16 @@ git commit -m "docs: key interlock - what it proves, what it does not, how to ru
 - [ ] **Step 5: Report what is left for the owner**
 
 State in the hand-off: the test disposition list above; that one live run against the real model is still owed and needs the GPU endpoint switched on; that the setup installed all fourteen DDInter files, six of which the site serves but does not list (the owner's decision); and any name added to `SCAN_STOPLIST` in Task 13.
+
+---
+
+## Amendments after the whole-branch review (2026-12-12)
+
+The whole-branch review (398bc69..78d6202) found no Critical issue. These rules were added in one fix wave; each is binding in the same way as the task text above.
+
+1. **A repaired parse is not a reliable patient list.** `patient_list_reliable` is true only when the parse returned a structured profile *and* the answer was not repaired from truncated JSON (`parsed.structured and not parsed.may_be_incomplete`). Otherwise every interaction and allergy check that is not flagged reads `PATIENT_LIST_UNRELIABLE`.
+2. **The assembler checks the comparison set of a clear interaction result.** For a `CLEAR` interaction result on item X, every other item Y the report prints must be accounted for: if Y has at least one key that X does not have, Y's item id must be in X's `compared_item_ids`; if Y has no keys and a name that is not blank, X cannot be clear. An item with a blank name, or whose keys are all among X's, has nothing to compare. A result that fails this is replaced by `NO_VALID_RECEIPT`. `assert_interlock_invariants` asserts the same property.
+3. **The Markdown export never prints a model-written or note-written value as live Markdown or HTML outside the opinion quote.** In the checks part, every as-written value (item names as written, allergies as written, a cited guideline id as written) is printed as a code span whose backtick fence is longer than any run of backticks in the value. Inside the opinion blockquotes, `<` and `[` are backslash-escaped, so quoted model text cannot produce HTML, a link or an image. A quote heading that falls back to the id the model cited says so, on the page and in the export.
+4. **The page and the export show what each interaction check was compared against.** Under an interaction check: "Compared against: ..." for `compared_item_ids` and "Not compared: ..." for `unchecked_item_ids`, with names taken from the report's own items (directory names when the item has them, otherwise the as-written value, marked as written).
+5. **The RxNav standing line says where drug classes come from.** It ends with: "Drug classes are what RxClass lists under its MED-RT contraindicated-class and DailyMed chemical-structure relations; a drug that belongs to a class can be missing from them."
+6. **README known limits** gain the class-allergy measurement of 2026-12-12 (penicillins and cephalosporins flagged; sulfasalazine, glipizide, glyburide, dapsone and the sulfonamide-containing protease inhibitors read clear against a recorded sulfa allergy), the limits of the allergy text scan, the RxNorm version label on cached answers, and the literal nature of the quote check.
