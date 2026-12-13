@@ -1,0 +1,229 @@
+"""The assembler: builds the final report from two separate inputs, the model's
+opinion and the lock results. Pure: no I/O, no awaits, no clock reads.
+
+Default-deny. An item is RELEASED only when both its interaction and allergy
+checks are CLEAR with valid receipts. Every status is re-derived here from the
+results given; nothing is trusted because it was labelled clear upstream.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any, Literal, Optional, Sequence
+
+from pydantic import BaseModel
+
+from app.agent.checks import safe_not_checked
+from app.interlock.types import (
+    LockKind, LockResult, Outcome, Provenance, REASON_OUTCOME, Reason, SourceInfo,
+)
+from app.interlock.wording import (
+    CHECKS_HEADING, INCOMPLETE_NOTE, NOT_CHECKED_BY_THIS_SYSTEM, OPINION_HEADING,
+    RELEASED_FOOTNOTE, SCAN_NOT_INSTALLED_NOTE, SCRIPTED_NOTE, STEP_NOTE,
+)
+from app.models.report import (
+    CheckOutcome, CheckedItem, ChecksSection, InterlockedReport, ItemChecks, ItemGroup,
+    ItemStatus, OpinionSection, PipelineLine, QuoteCheck,
+)
+from app.models.schemas import (
+    AgentStep, ClinicalReasoningResult, DiagnosisCandidate, MedicationIntent,
+    MedicationProposal, PatientProfile, PossibleGap, QuoteProposal, RecommendedAction,
+    SynthesisOpinion,
+)
+
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_REQUIRED_LOCKS = (LockKind.INTERACTION, LockKind.ALLERGY)
+
+
+class OpinionInput(BaseModel):
+    origin: Literal["synthesis", "reasoning"]
+    may_be_incomplete: bool
+    patient_summary: str
+    differential_diagnosis: list[DiagnosisCandidate]
+    suggested_next_steps: list[RecommendedAction]
+    guideline_recommendations: list[str]
+    medication_proposals: list[MedicationProposal]
+    possible_gaps: list[PossibleGap]
+    quotes: list[QuoteProposal]
+
+
+def opinion_from_synthesis(s: SynthesisOpinion, gaps: Sequence[PossibleGap],
+                           may_be_incomplete: bool) -> OpinionInput:
+    return OpinionInput(
+        origin="synthesis", may_be_incomplete=may_be_incomplete,
+        patient_summary=s.patient_summary,
+        differential_diagnosis=list(s.differential_diagnosis),
+        suggested_next_steps=list(s.suggested_next_steps),
+        guideline_recommendations=list(s.guideline_recommendations),
+        medication_proposals=list(s.medication_proposals),
+        possible_gaps=list(gaps), quotes=list(s.quotes))
+
+
+def opinion_from_reasoning(r: ClinicalReasoningResult, profile: PatientProfile,
+                           gaps: Sequence[PossibleGap], may_be_incomplete: bool) -> OpinionInput:
+    return OpinionInput(
+        origin="reasoning", may_be_incomplete=may_be_incomplete,
+        patient_summary=profile.chief_complaint,
+        differential_diagnosis=list(r.differential_diagnosis),
+        suggested_next_steps=list(r.recommended_workup),
+        guideline_recommendations=[],
+        medication_proposals=list(r.medication_proposals),
+        possible_gaps=list(gaps), quotes=[])
+
+
+def _strings(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [str(value.value) if hasattr(value, "value") else value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    if isinstance(value, (list, tuple, set)):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
+def collect_model_text(opinion: OpinionInput) -> str:
+    return "\n".join(_strings(opinion.model_dump()))
+
+
+# ---- receipts and results ---------------------------------------------------------
+
+def _receipts_valid(result: LockResult, source_ids: set[str], run_started: datetime) -> bool:
+    if not result.receipts:
+        return False
+    try:
+        return all(r.source_id in source_ids and _DIGEST.fullmatch(r.digest) is not None
+                   and r.looked_up_at >= run_started for r in result.receipts)
+    except Exception:
+        return False
+
+
+def _vetted(result: LockResult, source_ids: set[str], run_started: datetime) -> LockResult:
+    """CLEAR or FLAGGED survives only with a consistent reason and valid receipts."""
+    if result.outcome is Outcome.NOT_CHECKED:
+        return result if not result.receipts else safe_not_checked(result.lock, Reason.NO_VALID_RECEIPT)
+    if REASON_OUTCOME.get(result.reason) is not result.outcome \
+            or not _receipts_valid(result, source_ids, run_started):
+        return safe_not_checked(result.lock, Reason.NO_VALID_RECEIPT)
+    return result
+
+
+def _checked_item(item: ItemChecks, source_ids: set[str], run_started: datetime) -> CheckedItem:
+    checks = [_vetted(r, source_ids, run_started) for r in item.results]
+    present = {c.lock for c in checks}
+    for lock in _REQUIRED_LOCKS:
+        if lock not in present:
+            checks.append(safe_not_checked(lock, Reason.NOT_RUN))
+    released = all(c.outcome is Outcome.CLEAR for c in checks)
+    return CheckedItem(
+        item_id=item.item_id, group=item.group, as_written=item.as_written, intent=item.intent,
+        normalised_names=list(item.normalised_names), provenance=list(item.provenance),
+        checks=checks, status=ItemStatus.RELEASED if released else ItemStatus.HELD)
+
+
+def _checked_quote(q: QuoteCheck, source_ids: set[str], run_started: datetime) -> QuoteCheck:
+    check = _vetted(q.check, source_ids, run_started)
+    return q.model_copy(update={
+        "check": check,
+        "quoted_text": q.quoted_text if check.outcome is Outcome.CLEAR else None})
+
+
+def _failed(lock: LockKind, failure: Optional[Reason]) -> LockResult:
+    return safe_not_checked(lock, failure or Reason.LOCK_FAILED)
+
+
+def _fallback_outcome(opinion: OpinionInput, fallback_current: Sequence[str],
+                      failure: Optional[Reason]) -> CheckOutcome:
+    def item(group: ItemGroup, item_id: str, name: str, intent: Optional[MedicationIntent],
+             provenance: Provenance) -> ItemChecks:
+        return ItemChecks(item_id=item_id, group=group, as_written=name, intent=intent,
+                          normalised_names=[], provenance=[provenance],
+                          results=[_failed(k, failure) for k in _REQUIRED_LOCKS])
+
+    items: list[ItemChecks] = []
+    seen: set[str] = set()
+    for p in opinion.medication_proposals:
+        name = p.drug_name.strip()
+        if p.intent is MedicationIntent.STOP or not name or name.casefold() in seen:
+            continue
+        seen.add(name.casefold())
+        items.append(item(ItemGroup.PROPOSAL, f"p{len(seen)}", name, p.intent, Provenance.PROPOSAL))
+    seen_current: set[str] = set()
+    for raw in fallback_current:
+        name = raw.strip()
+        if not name or name.casefold() in seen_current:
+            continue
+        seen_current.add(name.casefold())
+        items.append(item(ItemGroup.CURRENT_MEDICATION, f"c{len(seen_current)}", name, None,
+                          Provenance.MODEL_EXTRACTED))
+
+    quotes: list[tuple[Literal["synthesis", "gap"], QuoteProposal]] = (
+        [("synthesis", q) for q in opinion.quotes]
+        + [("gap", g.quote) for g in opinion.possible_gaps if g.quote is not None])
+    quote_checks = [
+        QuoteCheck(quote_id=f"q{n}", origin=origin, cited_id_as_written=q.guideline_id,
+                   entry_title=None, quoted_text=None, check=_failed(LockKind.QUOTE, failure))
+        for n, (origin, q) in enumerate(quotes, start=1)]
+    return CheckOutcome(items=items, quotes=quote_checks, allergies_as_written=[],
+                        no_known_allergies_phrase=None, scan_vocabulary_size=-1, scan_ignores=[])
+
+
+def _held_order(item: CheckedItem) -> int:
+    return 0 if any(c.outcome is Outcome.FLAGGED for c in item.checks) else 1
+
+
+def assemble_report(
+    *,
+    opinion: OpinionInput,
+    outcome: Optional[CheckOutcome],
+    failure: Optional[Reason],
+    fallback_current: Sequence[str],
+    sources: Sequence[SourceInfo],
+    steps: Sequence[AgentStep],
+    scripted: bool,
+    run_started: datetime,
+    now: datetime,
+) -> InterlockedReport:
+    ran = outcome is not None
+    effective = outcome if outcome is not None else _fallback_outcome(opinion, fallback_current, failure)
+    source_ids = {s.id for s in sources}
+
+    items = [_checked_item(i, source_ids, run_started) for i in effective.items]
+    proposals = [i for i in items if i.group is ItemGroup.PROPOSAL]
+    held = sorted((i for i in proposals if i.status is ItemStatus.HELD), key=_held_order)
+    released = [i for i in proposals if i.status is ItemStatus.RELEASED]
+
+    scan_note = SCAN_NOT_INSTALLED_NOTE if ran and effective.scan_vocabulary_size == 0 else None
+    checks = ChecksSection(
+        heading=CHECKS_HEADING,
+        held=held,
+        released=released,
+        current_medications=[i for i in items if i.group is ItemGroup.CURRENT_MEDICATION],
+        mentions=[i for i in items if i.group is ItemGroup.MENTION],
+        released_footnote=RELEASED_FOOTNOTE,
+        not_checked_by_this_system=list(NOT_CHECKED_BY_THIS_SYSTEM),
+        allergies_as_written=list(effective.allergies_as_written),
+        scan_ignores=list(effective.scan_ignores),
+        scan_note=scan_note,
+    )
+    return InterlockedReport(
+        checks=checks,
+        quotes=[_checked_quote(q, source_ids, run_started) for q in effective.quotes],
+        opinion=OpinionSection(
+            heading=OPINION_HEADING, origin=opinion.origin,
+            may_be_incomplete=opinion.may_be_incomplete,
+            incomplete_note=INCOMPLETE_NOTE if opinion.may_be_incomplete else None,
+            patient_summary=opinion.patient_summary,
+            differential_diagnosis=list(opinion.differential_diagnosis),
+            suggested_next_steps=list(opinion.suggested_next_steps),
+            guideline_recommendations=list(opinion.guideline_recommendations),
+            medication_proposals=list(opinion.medication_proposals),
+            possible_gaps=list(opinion.possible_gaps),
+            quotes=list(opinion.quotes)),
+        sources=list(sources),
+        pipeline=[PipelineLine(step_id=s.step_id, status=s.status,
+                               note=STEP_NOTE["timed_out"] if s.timed_out
+                               else STEP_NOTE.get(s.status.value, "not run"))
+                  for s in steps],
+        scripted_note=SCRIPTED_NOTE if scripted else None,
+        generated_at=now,
+    )

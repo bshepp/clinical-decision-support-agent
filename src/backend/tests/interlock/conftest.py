@@ -82,3 +82,80 @@ def sources(directory, interactions, corpus):
     from app.sources.registry import SourceSet
     scanner = DrugNameScanner(list(directory.known_names()) + list(interactions.names()))
     return SourceSet(directory=directory, interactions=interactions, corpus=corpus, scanner=scanner)
+
+
+# ---- shared helpers for the check-pass and assembler tests ---------------------
+
+def req(**over):
+    from app.agent.checks import CheckRequest
+    base = dict(
+        patient_text="On zorvane and Calder Sodium. NKDA.",
+        extracted_medications=["zorvane"],
+        extracted_allergies=[],
+        list_reliable=True,
+        proposals=[_p("brantol")],
+        model_text="",
+        quotes=[],
+        drug_check_enabled=True,
+        guidelines_enabled=True,
+        retrieval_ok=True,
+    )
+    base.update(over)
+    return CheckRequest(**base)
+
+
+def _p(name: str, intent: str = "start"):
+    from app.models.schemas import MedicationProposal
+    return MedicationProposal(drug_name=name, intent=intent)
+
+
+def _item(outcome, name: str, group=None):
+    """The one item of a CheckOutcome with this as_written (case-insensitive)."""
+    found = [i for i in outcome.items
+             if i.as_written.casefold() == name.casefold() and (group is None or i.group is group)]
+    assert len(found) == 1, f"expected one item named {name!r}, found {len(found)}"
+    return found[0]
+
+
+def _result(item, lock):
+    """The one lock result of this kind on an ItemChecks (results) or CheckedItem (checks)."""
+    results = getattr(item, "results", None)
+    if results is None:
+        results = item.checks
+    found = [r for r in results if r.lock is lock]
+    assert len(found) == 1, f"expected one {lock.value} result, found {len(found)}"
+    return found[0]
+
+
+def _report_item(report, name: str):
+    """The one CheckedItem in a report's item lists with this as_written."""
+    c = report.checks
+    found = [i for i in c.held + c.released + c.current_medications + c.mentions
+             if i.as_written.casefold() == name.casefold()]
+    assert len(found) == 1, f"expected one report item named {name!r}, found {len(found)}"
+    return found[0]
+
+
+class SpyDirectory:
+    """Passes every call through to a real directory and counts them."""
+
+    def __init__(self, inner) -> None:
+        self._inner = inner
+        self.info = inner.info
+        self.calls = 0
+
+    async def resolve(self, name):
+        self.calls += 1
+        return await self._inner.resolve(name)
+
+    async def resolve_class(self, name):
+        self.calls += 1
+        return await self._inner.resolve_class(name)
+
+    async def drug_classes(self, key):
+        self.calls += 1
+        return await self._inner.drug_classes(key)
+
+    def known_names(self):
+        self.calls += 1
+        return self._inner.known_names()
