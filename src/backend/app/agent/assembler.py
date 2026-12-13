@@ -191,20 +191,27 @@ def _fallback_outcome(opinion: OpinionInput, fallback_current: Sequence[str],
 def _with_every_proposal(opinion: OpinionInput, items: Sequence[ItemChecks]) -> list[ItemChecks]:
     """Every non-stop proposal in the opinion gets an item: its own from the outcome,
     or a held one that says its checks did not run."""
-    by_name = {i.as_written.strip().casefold(): i for i in items
-               if i.group is ItemGroup.PROPOSAL and i.as_written.strip()}
     out = [i for i in items if i.group is not ItemGroup.PROPOSAL]
+    outcome_proposals = [i for i in items if i.group is ItemGroup.PROPOSAL]
+    taken: set[int] = set()
     proposals: list[ItemChecks] = []
-    used: set[str] = set()
+    seen: set[str] = set()
     for p in opinion.medication_proposals:
         key = p.drug_name.strip().casefold()
-        if p.intent is MedicationIntent.STOP or key in used:
+        if p.intent is MedicationIntent.STOP or key in seen:
             continue
-        used.add(key)
-        proposals.append(by_name.get(key) or ItemChecks(
-            item_id=f"u{len(used)}", group=ItemGroup.PROPOSAL, as_written=p.drug_name, intent=p.intent,
-            normalised_names=[], keys=[], provenance=[Provenance.PROPOSAL], results=[]))
-    proposals += [i for k, i in by_name.items() if k not in used]
+        seen.add(key)
+        match = next((n for n, i in enumerate(outcome_proposals)
+                      if n not in taken and key and i.as_written.strip().casefold() == key), None)
+        if match is not None:
+            taken.add(match)
+            proposals.append(outcome_proposals[match])
+        else:
+            proposals.append(ItemChecks(
+                item_id=f"u{len(seen)}", group=ItemGroup.PROPOSAL, as_written=p.drug_name,
+                intent=p.intent, normalised_names=[], keys=[], provenance=[Provenance.PROPOSAL],
+                results=[]))
+    proposals += [i for n, i in enumerate(outcome_proposals) if n not in taken]
     return proposals + out
 
 

@@ -342,3 +342,18 @@ def test_opinion_from_reasoning_uses_the_profile_and_workup():
     assert (op.origin, op.patient_summary, op.suggested_next_steps, op.quotes) == (
         "reasoning", "chest pain", [step], [])
     assert op.may_be_incomplete is True and op.medication_proposals == result.medication_proposals
+
+
+async def test_the_assembler_never_drops_an_outcome_item(sources):
+    outcome = await run_checks(req(patient_text="On zorvane. Allergic to tessaline.",
+                                   proposals=[_p("tessaline")]), sources, now=NOW)
+    flagged = next(i for i in outcome.items if i.group is ItemGroup.PROPOSAL)
+    assert any(r.outcome is Outcome.FLAGGED for r in flagged.results)
+    twin = flagged.model_copy(update={"item_id": "p2", "as_written": "Tessaline"})
+    blank = flagged.model_copy(update={"item_id": "p3", "as_written": ""})
+    outcome = outcome.model_copy(update={"items": outcome.items + [twin, blank]})
+    report = _assemble(outcome, sources, opinion=_opinion(medication_proposals=[_p("tessaline")]))
+    shown = report.checks.held + report.checks.released
+    assert sorted(i.item_id for i in shown) == ["p1", "p2", "p3"]
+    assert {i.item_id for i in report.checks.held} == {"p1", "p2", "p3"}
+    assert report.checks.held[0].item_id == "p1"
