@@ -120,7 +120,15 @@ def _parse_version(data: dict[str, Any]) -> str:
 def _parse_names(data: dict[str, Any]) -> list[str]:
     group = _dict(data.get("minConceptGroup"), "minConceptGroup")
     concepts = _list(group.get("minConcept", []), "minConcept")
-    return [_text(_dict(c, "minConcept entry").get("name"), "concept name") for c in concepts]
+    names: list[str] = []
+    for concept in concepts:
+        concept = _dict(concept, "minConcept entry")
+        name = _text(concept.get("name"), "concept name").strip()
+        tty = concept.get("tty")
+        # ingredients of four or more characters, brands of five or more, nothing else
+        if (tty == "IN" and len(name) >= 4) or (tty == "BN" and len(name) >= 5):
+            names.append(name)
+    return names
 
 
 class RxNavDirectory:

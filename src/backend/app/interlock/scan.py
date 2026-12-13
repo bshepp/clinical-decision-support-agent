@@ -21,7 +21,7 @@ SCAN_STOPLIST: frozenset[str] = frozenset({
 # Words that are plain English (or a severity grade), not substances: only these
 # are also ignored inside allergy statements. Every other stoplisted name (iron,
 # sodium, ...) is still read there, because an allergy to it can be real.
-SCAN_EVERYDAY_WORDS: frozenset[str] = frozenset({"air", "today", "thrive"})
+SCAN_EVERYDAY_WORDS: frozenset[str] = frozenset({"air", "today", "thrive", "water", "lead"})
 
 ALLERGY_CLASS_ALIASES: dict[str, str] = {
     "sulfa": "Sulfonamides",

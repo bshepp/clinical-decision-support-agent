@@ -155,3 +155,14 @@ def test_nothing_unmatched_means_no_unmatched_sentence():
     index = build_index({"A": [_row("x", "y")]}, {"x": "k1", "y": "k2"}, {"x": {"A"}, "y": set()},
                         fetched_on="2026-12-12", file_digests={})
     assert index["unmatched"] == [] and "no RxNorm match" not in index["info"]["standing"]
+
+
+def test_a_left_out_pair_is_counted_once():
+    files = {"A": [_row("x", "z"), _row("x", "z", level="Minor"), _row("z", "q")],
+             "B": [_row("z", "x"), _row("q", "z")]}
+    index = build_index(files, {"x": "k1", "z": None, "q": None},
+                        {"x": {"A"}, "z": set(), "q": set()}, fetched_on="2026-12-12",
+                        file_digests={})
+    assert index["unmatched"] == [{"name": "q", "pairs": 1}, {"name": "z", "pairs": 2}]
+    assert index["pairs_left_out"] == 2
+    assert "no RxNorm match: 2 (pairs left out: 2)" in index["info"]["standing"]

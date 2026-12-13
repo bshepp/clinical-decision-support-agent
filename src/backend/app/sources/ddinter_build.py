@@ -167,5 +167,6 @@ def build_index(files: Mapping[str, Sequence[DDInterRow]],
         "drugs": drugs,
         "rows": rows,
         "unmatched": unmatched,
+        "pairs_left_out": len(all_left_out),
         "file_digests": dict(file_digests),
     }

@@ -115,4 +115,11 @@ def test_a_stoplisted_substance_is_still_read_in_an_allergy_statement():
 
 
 def test_everyday_words_are_all_on_the_stoplist():
+    assert SCAN_EVERYDAY_WORDS == {"air", "today", "thrive", "water", "lead"}
     assert SCAN_EVERYDAY_WORDS <= SCAN_STOPLIST
+
+
+def test_an_everyday_word_is_not_read_as_an_allergy():
+    s = DrugNameScanner(["lead", "water", "zorvane"])
+    assert allergy_context_names(
+        "An allergy to zorvane can lead to hives; drinks water.", s) == ["zorvane"]

@@ -10,7 +10,6 @@ import asyncio
 import hashlib
 import json
 import os
-import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -20,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx  # noqa: E402
 
 from app.config import settings  # noqa: E402
+from app.interlock.scan import ALLERGY_CLASS_ALIASES  # noqa: E402
 from app.interlock.sources import SourceUnavailable  # noqa: E402
 from app.sources.ddinter_build import (ALL_CATEGORIES, DDINTER_URL, PUBLISHED_PAIR_COUNT,  # noqa: E402
                                        bare_name, build_index, match_name, read_category_file)
@@ -53,7 +53,8 @@ def download_files(raw: Path) -> dict[str, str]:
                     sys.exit(f"download of category {letter} failed: HTTP {response.status_code}")
                 part.write_bytes(response.content)
                 try:
-                    read_category_file(part)
+                    if not read_category_file(part):
+                        raise ValueError("the file has the right header and no rows")
                 except (ValueError, OSError, UnicodeDecodeError) as exc:
                     part.unlink(missing_ok=True)
                     sys.exit(f"category {letter}: downloaded file is not a DDInter file: {exc}")
@@ -160,8 +161,8 @@ async def main(sources_dir: Path) -> int:
         if resolved:
             for key in resolved.keys:
                 await _retry(lambda: directory.drug_classes(key))
-    for allergy in sorted(case_allergies):
-        await _retry(lambda: directory.resolve_class(allergy))
+    for target in sorted(case_allergies | set(ALLERGY_CLASS_ALIASES.values())):
+        await _retry(lambda: directory.resolve_class(target))
 
     unresolved = sorted(name for ident, name in ident_name.items() if key_of[ident] is None)
     homes = sum(1 for d in index["drugs"].values() if d["home"])
@@ -175,8 +176,7 @@ async def main(sources_dir: Path) -> int:
     print(f"DDInter names that did not resolve: {len(unresolved)}")
     for name in unresolved[:20]:
         print(f"  {name}")
-    found = re.search(r"pairs left out: (\d+)", index["info"]["standing"])
-    print(f"pairs left out: {found.group(1) if found else 0}")
+    print(f"pairs left out: {index['pairs_left_out']}")
     print(f"Published total is about {PUBLISHED_PAIR_COUNT} pairs; "
           f"this install has {len(index['rows'])}.")
     return 0
