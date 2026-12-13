@@ -138,3 +138,24 @@ def test_websocket_sends_the_new_report_even_when_synthesis_fails(sources, monke
         messages = _drain(ws)
     report = next(m["report"] for m in messages if m["type"] == "report")
     assert set(report) == {"checks", "quotes", "opinion", "sources", "pipeline", "scripted_note", "generated_at"}
+
+
+async def test_the_api_result_carries_the_report_but_not_the_raw_check_outcomes(sources):
+    from app.models.state import CaseResult
+    orch, report = await run_case(honest_script(), sources)
+    assert orch.state.early_checks is not None and orch.state.final_checks is not None   # kept in memory
+    dumped = CaseResult(case_id=orch.state.case_id, state=orch.state, report=report).model_dump(mode="json")
+    assert dumped["report"]["checks"]["released"][0]["as_written"] == "brantol"
+    assert dumped["state"]["final_report"] is not None
+    assert "early_checks" not in dumped["state"] and "final_checks" not in dumped["state"]
+
+    def keys(obj):
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                yield k
+                yield from keys(v)
+        elif isinstance(obj, list):
+            for v in obj:
+                yield from keys(v)
+
+    assert not {"early_checks", "final_checks"} & set(keys(dumped["state"]))

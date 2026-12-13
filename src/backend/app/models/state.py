@@ -28,8 +28,10 @@ class AgentState(BaseModel):
     guideline_retrieval: Optional[GuidelineRetrievalResult] = None
     gap_detection: Optional[GapDetectionResult] = None
     synthesis_opinion: Optional[SynthesisOpinion] = None
-    early_checks: Optional[CheckOutcome] = None
-    final_checks: Optional[CheckOutcome] = None
+    # Raw lock results the assembler has not vetted. Kept in memory, never serialised:
+    # a client must read the decision from the report, not from these.
+    early_checks: Optional[CheckOutcome] = Field(default=None, exclude=True)
+    final_checks: Optional[CheckOutcome] = Field(default=None, exclude=True)
     final_report: Optional[InterlockedReport] = None
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None

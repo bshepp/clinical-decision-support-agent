@@ -434,6 +434,9 @@ class MedGemmaService:
                         depth -= 1
                     if depth == 0:
                         return text[i : j + 1]
+                # The first bracket never closes: the answer was cut off. Return all of it so
+                # the repair can close it; never fall through to a bracket pair nested inside.
+                return text[i:].strip()
         return text.strip()
 
     @staticmethod

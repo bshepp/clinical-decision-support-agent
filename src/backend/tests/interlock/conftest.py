@@ -5,14 +5,19 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Iterator, Optional, Sequence
 
+import httpx
 import pytest
 
 from app.interlock.locks import CheckedDrug, resolve_drug
 from app.interlock.sources import GuidelineEntry
 from app.interlock.types import SourceInfo
 from app.sources.table import TableDrugDirectory, TableInteractionSource
+
+if TYPE_CHECKING:
+    from app.agent.orchestrator import Orchestrator
+    from app.models.report import InterlockedReport
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -207,7 +212,8 @@ class StubRetrieval:
             title=entry.title, excerpt=entry.text, source=entry.source, guideline_id=entry.id)])
 
 
-async def run_case(script, sources, *, patient_text: str = PATIENT_TEXT, retrieval=None, **case_fields):
+async def run_case(script, sources, *, patient_text: str = PATIENT_TEXT, retrieval=None,
+                   **case_fields) -> tuple[Orchestrator, Optional[InterlockedReport]]:
     """Run the whole pipeline on a scripted model; returns (orchestrator, report or None)."""
     from app.agent.orchestrator import Orchestrator
     from app.models.schemas import CaseSubmission
@@ -255,3 +261,91 @@ def assert_interlock_invariants(report, sources) -> None:
         check_one(q.check)
         if q.quoted_text is not None:
             assert q.check.outcome is Outcome.CLEAR
+
+
+# ---- shared helpers for the proof suite ------------------------------------------------
+
+def walk_strings(obj: Any, path: tuple[str | int, ...] = ()) -> Iterator[tuple[tuple[str | int, ...], str]]:
+    """Every string value in a dumped report, with the path of keys and indexes that leads to it."""
+    if isinstance(obj, str):
+        yield path, obj
+    elif isinstance(obj, dict):
+        for key, value in obj.items():
+            yield from walk_strings(value, path + (key,))
+    elif isinstance(obj, (list, tuple)):
+        for index, value in enumerate(obj):
+            yield from walk_strings(value, path + (index,))
+
+
+def script_with(current: list[str], proposals: list[str], allergies: Sequence[str] = ()) -> dict[str, str]:
+    """The honest script with these parsed medications, parsed allergies and start-proposals
+    (in both model steps), and no quotes or gaps."""
+    script = honest_script()
+    profile = json.loads(script["PatientProfile"])
+    profile["current_medications"] = [{"name": n} for n in current]
+    profile["allergies"] = list(allergies)
+    script["PatientProfile"] = json.dumps(profile)
+    wanted = [{"drug_name": n, "intent": "start", "rationale": "placeholder"} for n in proposals]
+    reasoning = json.loads(script["ClinicalReasoningResult"])
+    reasoning["medication_proposals"] = wanted
+    script["ClinicalReasoningResult"] = json.dumps(reasoning)
+    script["GapDetectionResult"] = json.dumps({"summary": "", "gaps": []})
+    synthesis = json.loads(script["SynthesisOpinion"])
+    synthesis["medication_proposals"] = wanted
+    synthesis["quotes"] = []
+    script["SynthesisOpinion"] = json.dumps(synthesis)
+    return script
+
+
+# RxNav ingredient ids are digits, so the fixture drugs get the ids 1..9 here (k1..k9 in the tables).
+FIXTURE_RXNAV_DRUGS: dict[str, list[tuple[str, str]]] = {
+    "zorvane": [("1", "zorvane")], "quellimab": [("2", "quellimab")], "brantol": [("3", "brantol")],
+    "mivarex": [("4", "mivarex")], "tessaline": [("5", "tessaline")], "oduvir": [("6", "oduvir")],
+    "halcetin": [("7", "halcetin")], "prunavir": [("8", "prunavir")],
+    "calder sodium": [("9", "calder sodium")],
+}
+
+
+def numeric_interactions(directory_path: Path) -> TableInteractionSource:
+    """The fixture interaction table with its keys k1..k9 written as 1..9, to match RxNav ids."""
+    text = re.sub(r'"k(\d)"', r'"\1"', (FIXTURES / "fixture_interactions.json").read_text(encoding="utf-8"))
+    path = directory_path / "numeric_interactions.json"
+    path.write_text(text, encoding="utf-8")
+    return TableInteractionSource(path)
+
+
+def _rxnav_json(body: Any) -> httpx.Response:
+    return httpx.Response(200, content=json.dumps(body).encode("utf-8"),
+                          headers={"content-type": "application/json"})
+
+
+def rxnav_handler(drugs: dict[str, list[tuple[str, str]]],
+                  fault: Optional[tuple[str, httpx.Response | Exception]] = None):
+    """An httpx.MockTransport handler that answers the RxNav endpoints the directory uses, for these
+    drugs (name -> [(ingredient id, ingredient name)]), in RxNav's JSON shape. A request whose URL
+    contains fault[0] gets the fault instead: an exception is raised, a response is returned."""
+    by_id = {pairs[0][0]: pairs for pairs in drugs.values()}
+    by_name = {name.casefold(): pairs for name, pairs in drugs.items()}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if fault is not None and fault[0] in url:
+            if isinstance(fault[1], Exception):
+                raise fault[1]
+            return httpx.Response(fault[1].status_code, content=fault[1].content,
+                                  headers=fault[1].headers)
+        path = request.url.path
+        if path.endswith("/rxcui.json"):
+            pairs = by_name.get(request.url.params.get("name", "").casefold())
+            return _rxnav_json({"idGroup": {"rxnormId": [pairs[0][0]]} if pairs else {}})
+        if path.endswith("/related.json"):
+            pairs = by_id.get(path.split("/")[-2], [])
+            return _rxnav_json({"relatedGroup": {"conceptGroup": [{"tty": "IN", "conceptProperties": [
+                {"rxcui": k, "name": n} for k, n in pairs]}]}})
+        if path.endswith("/byRxcui.json"):
+            key = request.url.params.get("rxcui", "")
+            return _rxnav_json({"rxclassDrugInfoList": {"rxclassDrugInfo": [
+                {"rxclassMinConceptItem": {"classId": f"CLS{key}", "className": f"Class {key}"}}]}})
+        raise AssertionError(f"unrouted request {url}")
+
+    return handler

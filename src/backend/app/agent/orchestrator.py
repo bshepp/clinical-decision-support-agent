@@ -18,6 +18,7 @@ reaches the report.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 from datetime import datetime, timezone
@@ -46,6 +47,8 @@ from app.tools.guideline_retrieval import GuidelineRetrievalTool
 from app.tools.patient_parser import PatientParserTool
 from app.tools.synthesis import OpinionSynthesisTool
 
+
+logger = logging.getLogger(__name__)
 
 # Type for the callback that streams step updates
 StepCallback = Callable[[AgentStep], None]
@@ -364,9 +367,13 @@ class Orchestrator:
         """The synthesis if it completed, otherwise the reasoning step's output."""
         gaps = list(self._state.gap_detection.gaps) if self._state.gap_detection else []
         if self._step_completed("synthesize") and self._state.synthesis_opinion is not None:
-            return opinion_from_synthesis(
-                self._state.synthesis_opinion, gaps,
-                self._synthesis_incomplete or self._parse_incomplete)
+            try:
+                return opinion_from_synthesis(
+                    self._state.synthesis_opinion, gaps,
+                    self._synthesis_incomplete or self._parse_incomplete)
+            except Exception:
+                logger.exception("Building the opinion from the synthesis failed; "
+                                 "using the reasoning step's opinion")
         return opinion_from_reasoning(
             self._state.clinical_reasoning, self._state.patient_profile, gaps,
             self._reason_incomplete or self._parse_incomplete)
@@ -401,6 +408,8 @@ class Orchestrator:
         try:
             return build(self._state.final_checks)
         except Exception:
+            logger.exception("Assembling the report from the final checks failed; "
+                             "assembling it with every medication held")
             return build(None)
 
     def get_result(self) -> Optional[InterlockedReport]:
