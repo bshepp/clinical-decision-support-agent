@@ -58,3 +58,6 @@ archive/
 # Logs
 *.log
 validation_run_output*.txt
+
+# Downloaded reference sources (never committed)
+src/backend/data/sources/

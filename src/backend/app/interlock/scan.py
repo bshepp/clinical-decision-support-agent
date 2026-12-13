@@ -13,6 +13,9 @@ SCAN_STOPLIST: frozenset[str] = frozenset({
     "water", "urea", "creatinine", "cholesterol", "albumin", "lactate",
     "bicarbonate", "phosphate", "chloride", "ethanol", "alcohol", "caffeine",
     "nicotine", "air", "today", "thrive",
+    # added after the scan audit of the real sources (everyday word, severity
+    # grade, mnemonic or lab analyte in the guideline texts; never a medication there)
+    "lead", "gold", "hydrogen", "thrombin", "lipase", "amylase",
 })
 
 ALLERGY_CLASS_ALIASES: dict[str, str] = {
