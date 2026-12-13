@@ -1,12 +1,13 @@
 import {
   CURRENT_MEDICATIONS_HEADING,
   CheckedItem,
+  ChecksSection,
   InterlockedReport,
   LockResult,
   PROVENANCE_LABEL,
   findingLine,
   itemFindings,
-  itemName,
+  resolveItemRef,
   statusStyle,
 } from "./reportTypes";
 
@@ -20,34 +21,70 @@ function oneLine(text: string): string {
   return text.replace(new RegExp(`\\s*(?:${LINE_BREAK})(?:\\s|${LINE_BREAK})*`, "g"), " ").trim();
 }
 
-/** Model-written text as a blockquote: "> " starts every line, continuation lines included. */
+/**
+ * A value the model wrote or the note held, as a code span: the fence is one backtick longer than the
+ * longest run in the value, with a space of padding when the value starts or ends with a backtick.
+ * Markdown and HTML inside a code span are text. An empty value prints "(blank)".
+ */
+function code(value: string): string {
+  const v = oneLine(value);
+  if (v === "") return "(blank)";
+  const longest = (v.match(/`+/g) ?? []).reduce((m, run) => Math.max(m, run.length), 0);
+  const fence = "`".repeat(longest + 1);
+  const pad = v.startsWith("`") || v.endsWith("`") ? " " : "";
+  return `${fence}${pad}${v}${pad}${fence}`;
+}
+
+/**
+ * Model-written text as a blockquote: "> " starts every line, continuation lines included.
+ * "<" and "[" are backslash-escaped, so the text cannot make an HTML element, an autolink, a link or an
+ * image. A backslash is escaped too, so one in the text cannot cancel the escape that follows it.
+ */
 function quote(text: string, indent = ""): string[] {
-  return text.split(new RegExp(LINE_BREAK)).map((l) => `${indent}> ${l}`);
+  return text
+    .split(new RegExp(LINE_BREAK))
+    .map((l) => `${indent}> ${l.replace(/[\\<[]/g, "\\$&")}`);
+}
+
+/** The ids in a check's comparison lists, named from the report's own items. */
+function itemRefList(checks: ChecksSection, ids: string[]): string {
+  return ids
+    .map((id) => {
+      const ref = resolveItemRef(checks, id);
+      if (ref.kind === "directory") return ref.text;
+      if (ref.kind === "written") return code(ref.item.as_written);
+      return ref.id;
+    })
+    .join(", ");
 }
 
 function receiptLines(check: LockResult, indent: string): string[] {
   return check.receipts.map((r) => `${indent}- receipt: ${r.source_id} ${r.source_version}: ${r.summary}`);
 }
 
-function itemLines(item: CheckedItem): string[] {
+function itemLines(item: CheckedItem, checks: ChecksSection): string[] {
   const lines: string[] = [];
   const origin = item.provenance.map((p) => PROVENANCE_LABEL[p] ?? p).join("; ");
   const intent = item.intent ? ` · ${item.intent}` : "";
-  lines.push(`- **${oneLine(itemName(item))}** (${origin}${intent})`);
+  lines.push(`- ${code(item.as_written)} (${origin}${intent})`);
   const findings = itemFindings(item.checks);
   if (item.checks.length === 0) lines.push(`  - ${NONE}`);
   item.checks.forEach((check, i) => {
     lines.push(`  - [${statusStyle(check.outcome).label}] ${check.lock}: ${check.text}`);
     findings[i].forEach((f) => lines.push(`    - ${findingLine(f)}`));
+    if (check.lock === "interaction" && check.compared_item_ids.length > 0)
+      lines.push(`    - Compared against: ${itemRefList(checks, check.compared_item_ids)}`);
+    if (check.lock === "interaction" && check.unchecked_item_ids.length > 0)
+      lines.push(`    - Not compared: ${itemRefList(checks, check.unchecked_item_ids)}`);
     lines.push(...receiptLines(check, "    "));
   });
   return lines;
 }
 
-function itemSection(title: string, items: CheckedItem[], note?: string): string[] {
+function itemSection(title: string, items: CheckedItem[], checks: ChecksSection, note?: string): string[] {
   const lines = [`### ${title}`, ""];
   if (items.length === 0) lines.push(NONE);
-  else items.forEach((it) => lines.push(...itemLines(it)));
+  else items.forEach((it) => lines.push(...itemLines(it, checks)));
   lines.push("");
   if (note && items.length > 0) lines.push(`*${note}*`, "");
   return lines;
@@ -55,6 +92,11 @@ function itemSection(title: string, items: CheckedItem[], note?: string): string
 
 function bullets(values: string[]): string[] {
   return values.length === 0 ? [NONE] : values.map((v) => `- ${oneLine(v)}`);
+}
+
+/** Bullets for values the model wrote or the note held: each a code span. */
+function codeBullets(values: string[]): string[] {
+  return values.length === 0 ? [NONE] : values.map((v) => `- ${code(v)}`);
 }
 
 /**
@@ -70,14 +112,14 @@ export function reportToMarkdown(report: InterlockedReport): string {
   if (report.scripted_note) lines.push(`*${report.scripted_note}*`, "");
 
   lines.push(`## ${checks.heading}`, "");
-  lines.push(...itemSection("Held", checks.held));
-  lines.push(...itemSection("Released", checks.released, checks.released_footnote));
-  lines.push(...itemSection(CURRENT_MEDICATIONS_HEADING, checks.current_medications));
-  lines.push(...itemSection("Also mentioned in the model's text", checks.mentions));
+  lines.push(...itemSection("Held", checks.held, checks));
+  lines.push(...itemSection("Released", checks.released, checks, checks.released_footnote));
+  lines.push(...itemSection(CURRENT_MEDICATIONS_HEADING, checks.current_medications, checks));
+  lines.push(...itemSection("Also mentioned in the model's text", checks.mentions, checks));
   lines.push("### Not checked by this system", "", ...bullets(checks.not_checked_by_this_system), "");
   lines.push("### Scan notes", "");
   if (checks.scan_note) lines.push(checks.scan_note, "");
-  lines.push("**Allergies as written**", "", ...bullets(checks.allergies_as_written), "");
+  lines.push("**Allergies as written**", "", ...codeBullets(checks.allergies_as_written), "");
   lines.push(
     "**Words the medication scan ignores (the substances among them are still read in allergy statements)**",
     "",
@@ -88,7 +130,8 @@ export function reportToMarkdown(report: InterlockedReport): string {
   lines.push("## Guideline quotes", "");
   if (report.quotes.length === 0) lines.push(NONE);
   report.quotes.forEach((q) => {
-    lines.push(`- [${statusStyle(q.check.outcome).label}] ${oneLine(q.entry_title ?? q.cited_id_as_written)} (${q.origin})`);
+    const heading = q.entry_title != null ? oneLine(q.entry_title) : `${code(q.cited_id_as_written)} (cited as written by the model)`;
+    lines.push(`- [${statusStyle(q.check.outcome).label}] ${heading} (${q.origin})`);
     if (q.quoted_text !== null) lines.push(...quote(q.quoted_text, "  "));
     lines.push(`  - ${q.check.text}`);
     lines.push(...receiptLines(q.check, "  "));

@@ -204,6 +204,24 @@ export function itemName(item: { as_written: string }): string {
   return item.as_written.trim() ? item.as_written : "(no name given)";
 }
 
+/** Every item the checks section prints, in every group. */
+export function allItems(checks: ChecksSection): CheckedItem[] {
+  return [...checks.held, ...checks.released, ...checks.current_medications, ...checks.mentions];
+}
+
+/** What an item id in a check's two lists stands for. The frontend decides nothing: it only names the ids it was sent. */
+export type ItemRef =
+  | { kind: "directory"; text: string }
+  | { kind: "written"; item: CheckedItem }
+  | { kind: "id"; id: string };
+
+export function resolveItemRef(checks: ChecksSection, id: string): ItemRef {
+  const item = allItems(checks).find((i) => i.item_id === id);
+  if (!item) return { kind: "id", id };
+  if (item.normalised_names.length > 0) return { kind: "directory", text: item.normalised_names.join(" + ") };
+  return { kind: "written", item };
+}
+
 /**
  * The findings to show under each check of one item, in check order. A finding
  * that reads the same as one already shown for the item (same two names, same

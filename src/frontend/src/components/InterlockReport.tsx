@@ -3,6 +3,7 @@
 import {
   CURRENT_MEDICATIONS_HEADING,
   CheckedItem,
+  ChecksSection,
   InterlockedReport,
   LockResult,
   PROVENANCE_LABEL,
@@ -10,6 +11,7 @@ import {
   findingLine,
   itemFindings,
   itemName,
+  resolveItemRef,
   statusStyle,
 } from "@/lib/reportTypes";
 
@@ -27,7 +29,27 @@ function Badge({ outcome }: { outcome: string }) {
   );
 }
 
-function CheckLine({ check, findings }: { check: LockResult; findings: ReturnType<typeof itemFindings>[number] }) {
+/** The items a check lists, named from the report's own items; a name the model wrote is marked as written. */
+function itemRefList(checks: ChecksSection, ids: string[]): string {
+  return ids
+    .map((id) => {
+      const ref = resolveItemRef(checks, id);
+      if (ref.kind === "directory") return ref.text;
+      if (ref.kind === "written") return `${itemName(ref.item)} (as written)`;
+      return ref.id;
+    })
+    .join(", ");
+}
+
+function CheckLine({
+  check,
+  findings,
+  checks,
+}: {
+  check: LockResult;
+  findings: ReturnType<typeof itemFindings>[number];
+  checks: ChecksSection;
+}) {
   const s = statusStyle(check.outcome);
   return (
     <li className={`p-2 rounded border ${s.bg} ${s.border}`}>
@@ -43,6 +65,16 @@ function CheckLine({ check, findings }: { check: LockResult; findings: ReturnTyp
           ))}
         </ul>
       )}
+      {check.lock === "interaction" && check.compared_item_ids.length > 0 && (
+        <p className="mt-1 ml-4 text-xs text-gray-700">
+          Compared against: {itemRefList(checks, check.compared_item_ids)}
+        </p>
+      )}
+      {check.lock === "interaction" && check.unchecked_item_ids.length > 0 && (
+        <p className="mt-1 ml-4 text-xs text-gray-700">
+          Not compared: {itemRefList(checks, check.unchecked_item_ids)}
+        </p>
+      )}
       {check.receipts.length > 0 && (
         <ul className="mt-1 ml-4 text-xs text-gray-600 font-mono">
           {check.receipts.map((r, i) => (
@@ -56,7 +88,7 @@ function CheckLine({ check, findings }: { check: LockResult; findings: ReturnTyp
   );
 }
 
-function ItemCard({ item }: { item: CheckedItem }) {
+function ItemCard({ item, checks }: { item: CheckedItem; checks: ChecksSection }) {
   const findings = itemFindings(item.checks);
   return (
     <li className="p-3 bg-white rounded-lg border border-gray-200">
@@ -70,7 +102,7 @@ function ItemCard({ item }: { item: CheckedItem }) {
       ) : (
         <ul className="space-y-1">
           {item.checks.map((c, i) => (
-            <CheckLine key={i} check={c} findings={findings[i]} />
+            <CheckLine key={i} check={c} findings={findings[i]} checks={checks} />
           ))}
         </ul>
       )}
@@ -78,7 +110,17 @@ function ItemCard({ item }: { item: CheckedItem }) {
   );
 }
 
-function ItemList({ title, items, note }: { title: string; items: CheckedItem[]; note?: string }) {
+function ItemList({
+  title,
+  items,
+  note,
+  checks,
+}: {
+  title: string;
+  items: CheckedItem[];
+  note?: string;
+  checks: ChecksSection;
+}) {
   return (
     <section className="mb-4">
       <h4 className="text-sm font-semibold text-gray-700 mb-2">{title}</h4>
@@ -87,7 +129,7 @@ function ItemList({ title, items, note }: { title: string; items: CheckedItem[];
       ) : (
         <ul className="space-y-2">
           {items.map((it) => (
-            <ItemCard key={it.item_id} item={it} />
+            <ItemCard key={it.item_id} item={it} checks={checks} />
           ))}
         </ul>
       )}
@@ -120,7 +162,7 @@ function QuoteLine({ q }: { q: QuoteCheck }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge outcome={q.check.outcome} />
         <span className="text-xs text-gray-500">
-          {q.entry_title ?? q.cited_id_as_written} ({q.origin})
+          {q.entry_title ?? `${q.cited_id_as_written} (cited as written by the model)`} ({q.origin})
         </span>
       </div>
       {q.quoted_text !== null ? (
@@ -149,10 +191,10 @@ export function InterlockReport({ report }: { report: InterlockedReport }) {
       {/* Checks: decided by lookups */}
       <div className="bg-slate-50 rounded-xl border-2 border-slate-400 p-5">
         <h3 className="text-base font-bold text-slate-800 mb-4">{checks.heading}</h3>
-        <ItemList title="Held" items={checks.held} />
-        <ItemList title="Released" items={checks.released} note={checks.released_footnote} />
-        <ItemList title={CURRENT_MEDICATIONS_HEADING} items={checks.current_medications} />
-        <ItemList title="Also mentioned in the model's text" items={checks.mentions} />
+        <ItemList title="Held" items={checks.held} checks={checks} />
+        <ItemList title="Released" items={checks.released} note={checks.released_footnote} checks={checks} />
+        <ItemList title={CURRENT_MEDICATIONS_HEADING} items={checks.current_medications} checks={checks} />
+        <ItemList title="Also mentioned in the model's text" items={checks.mentions} checks={checks} />
         <section className="mb-4">
           <h4 className="text-sm font-semibold text-gray-700 mb-2">Not checked by this system</h4>
           {checks.not_checked_by_this_system.length === 0 ? (
