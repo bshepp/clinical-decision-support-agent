@@ -18,6 +18,11 @@ SCAN_STOPLIST: frozenset[str] = frozenset({
     "lead", "gold", "hydrogen", "thrombin", "lipase", "amylase",
 })
 
+# Words that are plain English (or a severity grade), not substances: only these
+# are also ignored inside allergy statements. Every other stoplisted name (iron,
+# sodium, ...) is still read there, because an allergy to it can be real.
+SCAN_EVERYDAY_WORDS: frozenset[str] = frozenset({"air", "today", "thrive"})
+
 ALLERGY_CLASS_ALIASES: dict[str, str] = {
     "sulfa": "Sulfonamides",
     "sulfa drugs": "Sulfonamides",
@@ -72,20 +77,35 @@ class DrugNameScanner:
         self._table: Table = {}
         self._longest = 0
         ignored: set[str] = set()
+        self._allergy_only: Table = {}   # stoplisted names that are not everyday words
         for raw in names:
             name = " ".join(raw.lower().split())
             if len(name) < min_length:
                 continue
-            if name in stop:
-                ignored.add(name)
-                continue
             toks = tuple(_tokens(name))
             if not toks:
+                continue
+            if name in stop:
+                ignored.add(name)
+                if name not in SCAN_EVERYDAY_WORDS:
+                    self._allergy_only[toks] = name
                 continue
             self._table[toks] = name
             self._longest = max(self._longest, len(toks))
         self.ignored: list[str] = sorted(ignored)
         self.vocabulary_size: int = len(self._table)
+
+    def allergy_table(self, aliases: Iterable[str] = ()) -> tuple[Table, int]:
+        """The name table for allergy statements: every name except the everyday words,
+        plus each alias mapped to itself, and the longest entry in words."""
+        table: Table = {**self._allergy_only, **self._table}
+        longest = max([self._longest, *(len(t) for t in self._allergy_only)])
+        for key in aliases:
+            toks = tuple(_tokens(key))
+            if toks:
+                table[toks] = key
+                longest = max(longest, len(toks))
+        return table, longest
 
     def names_in(self, text: str) -> list[str]:
         return _scan(_tokens(text), self._table, self._longest)
@@ -208,13 +228,7 @@ def allergy_context_names(
     """Drug names and alias keys found in allergy context (sentences about
     allergy and lists under an allergy header). Negation is ignored on
     purpose: it can only widen the check."""
-    table: Table = dict(scanner._table)
-    longest = scanner._longest
-    for key in aliases:
-        toks = tuple(_tokens(key))
-        if toks:
-            table[toks] = key
-            longest = max(longest, len(toks))
+    table, longest = scanner.allergy_table(aliases)
     found: list[str] = []
     seen: set[str] = set()
     for a, b in _allergy_spans(text):

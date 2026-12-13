@@ -1,4 +1,6 @@
 from app.interlock.scan import (
+    SCAN_EVERYDAY_WORDS,
+    SCAN_STOPLIST,
     DrugNameScanner,
     allergy_context_names,
     is_no_allergy_placeholder,
@@ -102,3 +104,15 @@ def test_semicolons_and_numbered_items_stay_in_the_allergy_sentence():
     s = DrugNameScanner(NAMES)
     assert allergy_context_names("Allergies: quellimab (rash); sulfa (hives). Takes zorvane.", s) == ["quellimab", "sulfa"]
     assert allergy_context_names("Allergies: 1. quellimab 2. tessaline", s) == ["quellimab", "tessaline"]
+
+
+def test_a_stoplisted_substance_is_still_read_in_an_allergy_statement():
+    s = DrugNameScanner(["iron", "zorvane", "today"])
+    assert s.names_in("Iron 12. Takes zorvane today.") == ["zorvane"]
+    assert allergy_context_names("Allergies: iron (anaphylaxis).", s) == ["iron"]
+    assert allergy_context_names("Denies any drug allergies today.", s) == []
+    assert s.ignored == ["iron", "today"]
+
+
+def test_everyday_words_are_all_on_the_stoplist():
+    assert SCAN_EVERYDAY_WORDS <= SCAN_STOPLIST

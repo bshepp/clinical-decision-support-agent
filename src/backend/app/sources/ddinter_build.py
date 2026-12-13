@@ -10,6 +10,7 @@ interaction listed".
 from __future__ import annotations
 
 import csv
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Optional, Sequence
@@ -46,6 +47,33 @@ def read_category_file(path: Path) -> list[DDInterRow]:
                 raise ValueError(f"{Path(path).name}: line {number} has {len(record)} fields")
             rows.append(DDInterRow(*(field.strip() for field in record)))
     return rows
+
+
+_TRAILING_BRACKET = re.compile(r"\s*\([^()]*\)\s*$")
+
+
+def bare_name(name: str) -> Optional[str]:
+    """The name without one trailing bracketed qualifier, or None if there is none."""
+    stripped = _TRAILING_BRACKET.sub("", name.strip())
+    if stripped == name.strip() or not stripped:
+        return None
+    return stripped
+
+
+async def match_name(directory: Any, name: str) -> tuple[Optional[str], set[str]]:
+    """Ingredient key and ATC letters for a DDInter name. A name with no answer of its
+    own is retried once without its trailing bracket; several ingredients is no key."""
+    answered = name
+    resolved = await directory.resolve(name)
+    if resolved is None:
+        bare = bare_name(name)
+        if bare is not None:
+            resolved = await directory.resolve(bare)
+            if resolved is not None:
+                answered = bare
+    if resolved is None or len(resolved.keys) != 1:
+        return None, set()
+    return resolved.keys[0], set(await directory.atc_letters(answered))
 
 
 def _pair(row: DDInterRow) -> frozenset[str]:
@@ -105,11 +133,25 @@ def build_index(files: Mapping[str, Sequence[DDInterRow]],
             rows.append({"a": ka, "b": kb, "a_name": row.name_a, "b_name": row.name_b,
                          "level": row.level})
 
+    left_out: dict[str, set[frozenset[str]]] = {}
+    for letter in sorted(files):
+        for row in files[letter]:
+            for ident, other in ((row.id_a, row.id_b), (row.id_b, row.id_a)):
+                if key_of.get(ident) is None:
+                    left_out.setdefault(ident, set()).add(frozenset((ident, other)))
+    unmatched = sorted(({"name": ident_names[i], "pairs": len(p)} for i, p in left_out.items()),
+                       key=lambda u: (u["name"], u["pairs"]))
+    all_left_out = set().union(*left_out.values()) if left_out else set()
+
     letters = "".join(sorted(files))
     unlisted = sorted(set(letters) & set(UNLISTED_CATEGORIES))
     standing = (f"DDInter bulk download: {len(rows)} pairs over {len(drugs)} drugs, severity "
                 f"level only. The DDInter 2.0 paper reports about {PUBLISHED_PAIR_COUNT} "
                 f"pairs, so this is not the whole database. Not clinically certified.")
+    if unmatched:
+        standing += (f" DDInter drug names with no RxNorm match: {len(unmatched)} (pairs left "
+                     f"out: {len(all_left_out)}). An interaction that DDInter gives only under "
+                     "one of those names is not found.")
     if unlisted:
         standing += (" Category files served by the site but not listed on its download "
                      f"page: {', '.join(unlisted)}.")
@@ -124,5 +166,6 @@ def build_index(files: Mapping[str, Sequence[DDInterRow]],
         },
         "drugs": drugs,
         "rows": rows,
+        "unmatched": unmatched,
         "file_digests": dict(file_digests),
     }

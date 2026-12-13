@@ -49,3 +49,9 @@ def test_malformed_table_is_unavailable(tmp_path):
     p = tmp_path / "bad.json"; p.write_text('{"drugs": 3}', encoding="utf-8")
     with pytest.raises(SourceUnavailable):
         TableInteractionSource(p)
+
+
+def test_rows_are_found_without_walking_the_table(interactions):
+    wanted = interactions.rows("k1", "k2")
+    interactions._rows = []                # the flat list is no longer what lookups read
+    assert interactions.rows("k2", "k1") == wanted and wanted

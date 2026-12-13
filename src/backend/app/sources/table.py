@@ -33,6 +33,9 @@ class TableInteractionSource:
                 for k, v in data["drugs"].items()
             }
             self._rows = [InteractionRow(**r) for r in data["rows"]]
+            self._by_pair: dict[frozenset[str], list[InteractionRow]] = {}
+            for row in self._rows:
+                self._by_pair.setdefault(frozenset((row.a, row.b)), []).append(row)
         except (KeyError, TypeError, AttributeError, ValueError) as exc:
             raise SourceUnavailable(f"malformed interaction table {path}: {exc}") from exc
 
@@ -44,8 +47,7 @@ class TableInteractionSource:
                 and (self._drugs[key_a]["home"] or self._drugs[key_b]["home"]))
 
     def rows(self, key_a: str, key_b: str) -> list[InteractionRow]:
-        pair = {key_a, key_b}
-        return [r for r in self._rows if {r.a, r.b} == pair]
+        return list(self._by_pair.get(frozenset((key_a, key_b)), []))
 
     def names(self) -> list[str]:
         return [d["name"] for d in self._drugs.values()]

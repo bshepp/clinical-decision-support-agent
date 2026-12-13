@@ -4,7 +4,9 @@ import json
 
 import pytest
 
-from app.sources.ddinter_build import (DDINTER_HEADER, DDInterRow, build_index, home_files,
+from app.interlock.sources import ResolvedDrug
+from app.sources.ddinter_build import (DDINTER_HEADER, DDInterRow, bare_name, build_index,
+                                       home_files, match_name,
                                        read_category_file)
 from app.sources.table import TableInteractionSource
 
@@ -103,3 +105,53 @@ def test_standing_names_the_unlisted_category_files():
     assert index["info"]["standing"].endswith(
         " Category files served by the site but not listed on its download page: C, N.")
     assert index["info"]["version"] == "downloaded 2026-12-12, categories ACN, 3 pairs"
+
+
+def test_bare_name_drops_one_trailing_bracket():
+    assert bare_name("Insulin human (zinc extended)") == "Insulin human"
+    assert bare_name("Antigen (H1N1)-like (inactivated)") == "Antigen (H1N1)-like"
+    assert bare_name("Warfarin") is None
+    assert bare_name("(topical)") is None
+
+
+class _FakeDirectory:
+    def __init__(self, known, atc):
+        self.known, self.atc, self.asked = known, atc, []
+
+    async def resolve(self, name):
+        self.asked.append(name)
+        keys = self.known.get(name)
+        return ResolvedDrug(keys=tuple(keys), names=tuple(keys)) if keys else None
+
+    async def atc_letters(self, name):
+        return set(self.atc.get(name, ()))
+
+
+async def test_a_bracketed_name_is_matched_through_its_bare_name():
+    d = _FakeDirectory({"Insulin human": ["k1"], "Duo (oral)": ["k2", "k3"], "Duo": ["k9"]},
+                       {"Insulin human": "A"})
+    assert await match_name(d, "Insulin human (zinc)") == ("k1", {"A"})
+    assert await match_name(d, "Insulin human") == ("k1", {"A"})
+    assert await match_name(d, "Nothing (topical)") == (None, set())
+    assert await match_name(d, "Plain unknown") == (None, set())
+    d.asked.clear()
+    assert await match_name(d, "Duo (oral)") == (None, set())
+    assert d.asked == ["Duo (oral)"]
+
+
+def test_unmatched_drugs_are_listed_and_counted_in_the_standing():
+    index = build_index({"A": [_row("x", "y"), _row("x", "z"), _row("y", "z")], "C": [_row("x", "w")]},
+                        {"x": "k1", "y": "k2", "z": None, "w": "k3"},
+                        {"x": {"A"}, "y": set(), "z": set(), "w": set()},
+                        fetched_on="2026-12-12", file_digests={})
+    assert index["unmatched"] == [{"name": "z", "pairs": 2}]
+    assert index["info"]["standing"].endswith(
+        "Not clinically certified. DDInter drug names with no RxNorm match: 1 (pairs left out: 2). "
+        "An interaction that DDInter gives only under one of those names is not found. "
+        "Category files served by the site but not listed on its download page: C.")
+
+
+def test_nothing_unmatched_means_no_unmatched_sentence():
+    index = build_index({"A": [_row("x", "y")]}, {"x": "k1", "y": "k2"}, {"x": {"A"}, "y": set()},
+                        fetched_on="2026-12-12", file_digests={})
+    assert index["unmatched"] == [] and "no RxNorm match" not in index["info"]["standing"]

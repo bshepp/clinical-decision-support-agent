@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -21,7 +22,7 @@ import httpx  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.interlock.sources import SourceUnavailable  # noqa: E402
 from app.sources.ddinter_build import (ALL_CATEGORIES, DDINTER_URL, PUBLISHED_PAIR_COUNT,  # noqa: E402
-                                       build_index, read_category_file)
+                                       bare_name, build_index, match_name, read_category_file)
 from app.sources.rxnav import RxNavDirectory  # noqa: E402
 
 CASES_DIR = Path(__file__).resolve().parent.parent / "app" / "demo" / "cases"
@@ -140,11 +141,13 @@ async def main(sources_dir: Path) -> int:
             ident_name.setdefault(row.id_b, row.name_b)
     key_of: dict[str, str | None] = {}
     atc: dict[str, set[str]] = {}
+    via_bare: list[str] = []
     total = len(ident_name)
     for n, (ident, name) in enumerate(sorted(ident_name.items()), start=1):
-        resolved = await _retry(lambda: directory.resolve(name))
-        key_of[ident] = resolved.keys[0] if resolved and len(resolved.keys) == 1 else None
-        atc[ident] = await _retry(lambda: directory.atc_letters(name))
+        key_of[ident], atc[ident] = await _retry(lambda: match_name(directory, name))
+        if key_of[ident] is not None and bare_name(name) is not None:
+            if await _retry(lambda: directory.resolve(name)) is None:   # cached answer
+                via_bare.append(name)
         if n % 250 == 0:
             print(f"resolved {n}/{total}", flush=True)
 
@@ -166,9 +169,14 @@ async def main(sources_dir: Path) -> int:
     print(f"pairs: {len(index['rows'])}")
     print(f"drugs: {len(index['drugs'])}")
     print(f"home drugs: {homes}")
+    print(f"DDInter names matched through their bare name: {len(via_bare)}")
+    for name in sorted(via_bare):
+        print(f"  {name}")
     print(f"DDInter names that did not resolve: {len(unresolved)}")
     for name in unresolved[:20]:
         print(f"  {name}")
+    found = re.search(r"pairs left out: (\d+)", index["info"]["standing"])
+    print(f"pairs left out: {found.group(1) if found else 0}")
     print(f"Published total is about {PUBLISHED_PAIR_COUNT} pairs; "
           f"this install has {len(index['rows'])}.")
     return 0
