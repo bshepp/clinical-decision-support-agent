@@ -31,7 +31,6 @@ ALLERGY_CLASS_ALIASES: dict[str, str] = {
 # underscore) is a boundary. Matching whole tokens gives "not preceded or
 # followed by a letter or digit" without one giant regex alternation.
 _TOKEN = re.compile(r"[^\W_]+")
-_SENTENCE_END = re.compile(r"[.;\n]")
 
 Table = dict[tuple[str, ...], str]
 
@@ -41,8 +40,9 @@ def _tokens(text: str) -> list[str]:
 
 
 def _scan(tokens: list[str], table: Table, longest: int) -> list[str]:
-    """Longest match at each position; a consumed token is not matched again.
-    Returns distinct table values in order of first appearance."""
+    """Longest match at each start position, then advance one token, so a name
+    that starts inside a longer match is still found. Returns distinct table
+    values in order of first appearance."""
     found: list[str] = []
     seen: set[str] = set()
     i, n = 0, len(tokens)
@@ -53,10 +53,8 @@ def _scan(tokens: list[str], table: Table, longest: int) -> list[str]:
                 if value not in seen:
                     seen.add(value)
                     found.append(value)
-                i += size
                 break
-        else:
-            i += 1
+        i += 1
     return found
 
 
@@ -97,7 +95,7 @@ _NO_ALLERGY_PATTERNS = [
         r"\bNKA\b",
         r"\bno known (?:drug |medication )?allergies\b",
         r"\bdenies (?:any )?(?:drug |medication )?allergies\b",
-        r"\ballergies:\s*(?:none|nil|no known|nka|nkda)",
+        r"\ballergies:\s*(?:none|nil|no known|nka|nkda)\b",
     )
 ]
 
@@ -123,6 +121,69 @@ def is_no_allergy_placeholder(value: str) -> bool:
 
 
 _ALLERGY_SENTENCE = re.compile(r"allerg|anaphyla", re.IGNORECASE)
+# A sentence ends at a newline, or at a "." followed by whitespace or the end
+# that does not directly follow a digit ("1." and decimals do not split).
+_SENTENCE_END = re.compile(r"\n|(?<!\d)\.(?=\s|$)")
+_ALLERGY_HEADER = re.compile(r"allerg[^:.;\n]{0,40}:", re.IGNORECASE)
+_LIST_MARKER = re.compile(r"\s*(?:[-*\u2022]|\d+[.)])")
+_LABEL_ONLY = re.compile(r"[^:]*:\s*")
+
+SECTION_LABELS: frozenset[str] = frozenset({
+    "medications", "medication", "meds", "current medications", "current meds",
+    "home medications", "home meds", "medication list", "pmh",
+    "past medical history", "medical history", "history", "hpi",
+    "history of present illness", "social history", "family history",
+    "surgical history", "psh", "vitals", "vital signs", "labs", "laboratory",
+    "lab results", "exam", "physical exam", "examination", "assessment", "plan",
+    "assessment and plan", "impression", "diagnosis", "diagnoses",
+    "problem list", "problems", "chief complaint", "cc", "ros",
+    "review of systems", "imaging", "procedures", "immunizations",
+    "vaccinations",
+})
+_SECTION_LINE = re.compile(
+    r"\s*(" + "|".join(re.escape(x) for x in sorted(SECTION_LABELS, key=len, reverse=True))
+    + r")\s*:",
+    re.IGNORECASE,
+)
+
+
+def _allergy_spans(text: str) -> list[tuple[int, int]]:
+    """Character spans of the text that are allergy context: sentences about
+    allergy, plus lists that follow an allergy header."""
+    spans: list[tuple[int, int]] = []
+    start = 0
+    for m in list(_SENTENCE_END.finditer(text)) + [None]:
+        end = m.start() if m else len(text)
+        if _ALLERGY_SENTENCE.search(text, start, end):
+            spans.append((start, end))
+        if m:
+            start = m.end()
+    mode: Optional[str] = None  # None, "all" or "marked"
+    pos = 0
+    for line in text.split("\n"):
+        end = pos + len(line)
+        header = _ALLERGY_HEADER.search(line)
+        if header:
+            mode = "all" if not line[header.end():].strip() else "marked"
+        elif mode is not None:
+            marked = _LIST_MARKER.match(line) is not None
+            if (
+                not line.strip()
+                or (not marked and _LABEL_ONLY.fullmatch(line))
+                or (not marked and _SECTION_LINE.match(line))
+            ):
+                mode = None
+            elif mode == "all" or marked:
+                spans.append((pos, end))
+        pos = end + 1
+    spans.sort()
+    merged: list[tuple[int, int]] = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
 
 
 def allergy_context_names(
@@ -130,8 +191,9 @@ def allergy_context_names(
     scanner: DrugNameScanner,
     aliases: Mapping[str, str] = ALLERGY_CLASS_ALIASES,
 ) -> list[str]:
-    """Drug names and alias keys found in sentences that are about allergy.
-    Negation is ignored on purpose: it can only widen the check."""
+    """Drug names and alias keys found in allergy context (sentences about
+    allergy and lists under an allergy header). Negation is ignored on
+    purpose: it can only widen the check."""
     table: Table = dict(scanner._table)
     longest = scanner._longest
     for key in aliases:
@@ -141,10 +203,8 @@ def allergy_context_names(
             longest = max(longest, len(toks))
     found: list[str] = []
     seen: set[str] = set()
-    for sentence in _SENTENCE_END.split(text):
-        if not _ALLERGY_SENTENCE.search(sentence):
-            continue
-        for value in _scan(_tokens(sentence), table, longest):
+    for a, b in _allergy_spans(text):
+        for value in _scan(_tokens(text[a:b]), table, longest):
             if value not in seen:
                 seen.add(value)
                 found.append(value)
