@@ -17,10 +17,12 @@ from app.models.schemas import (
     ClinicalReasoningResult,
     ConflictDetectionResult,
     DrugInteractionResult,
+    GapDetectionResult,
     GuidelineRetrievalResult,
     PatientProfile,
 )
-from app.services.medgemma import MedGemmaService
+from app.services.medgemma import MedGemmaService, StructuredResult
+from app.tools.synthesis import format_guidelines_for_model
 
 logger = logging.getLogger(__name__)
 
@@ -253,3 +255,89 @@ class ConflictDetectionTool:
             # Include full excerpt text for conflict analysis (unlike synthesis which truncates)
             parts.append(f"    {excerpt.excerpt}")
         return "\n".join(parts)
+
+
+# ──────────────────────────────────────────────
+# Gap detection (key-interlock pipeline)
+# ──────────────────────────────────────────────
+
+GAP_SYSTEM_PROMPT = """You are a clinical reviewer. Your only job is to compare the guideline
+entries against this patient's data and point out possible gaps, omissions and conflicts.
+You give opinions for a clinician to weigh. You do not decide anything.
+
+The SOURCE CHECKS section was produced by code. Do not restate or contradict it, and do
+not say that anything was checked or not checked.
+
+RULES:
+1. Only flag specific, actionable gaps. Each one must rest on a guideline entry and on
+   specific patient data.
+2. gap_type is one of:
+   - omission: a guideline recommends something the patient is not receiving
+   - contradiction: the patient's current treatment conflicts with guideline advice
+   - dosage: a guideline dose adjustment applies to this patient (age, renal function, etc.)
+   - monitoring: a guideline requires monitoring that is not documented as ordered
+   - allergy_risk: a guideline-recommended treatment involves a drug the patient is allergic to
+   - interaction_gap: a known drug interaction is not addressed in the care plan
+3. severity is one of:
+   - critical: immediate patient safety risk
+   - high: significant concern needing prompt attention
+   - moderate: important gap that should be addressed
+   - low: minor optimization
+4. For each gap, give its supporting sentence as a quote: copy the sentence word for word
+   from one guideline entry and give that entry's id as guideline_id. Do not paraphrase
+   inside a quote.
+5. If there are no genuine gaps, return an empty list. Do not invent issues."""
+
+
+GAP_PROMPT = """Compare the patient case against the guideline entries below.
+
+═══ PATIENT PROFILE ═══
+{patient_profile}
+
+═══ CLINICAL REASONING ═══
+{clinical_reasoning}
+
+═══ SOURCE CHECKS (produced by code) ═══
+{checks}
+
+═══ GUIDELINE ENTRIES ═══
+{guidelines}
+
+For each gap give: gap_type, severity, patient_data (the specific data involved),
+description (plain language), suggested_resolution, and quote (guideline_id and
+quoted_text, copied word for word from that entry). Return every gap found, or an empty
+list if none."""
+
+
+class GapDetectionTool:
+    """Asks the model for possible gaps against the guidelines. Opinion only."""
+
+    def __init__(self, medgemma: Optional[MedGemmaService] = None):
+        self.medgemma = medgemma or MedGemmaService()
+
+    async def run(
+        self,
+        profile: PatientProfile,
+        reasoning: ClinicalReasoningResult,
+        checks_text: str,
+        guidelines: Optional[GuidelineRetrievalResult],
+    ) -> StructuredResult[GapDetectionResult]:
+        if not guidelines or not guidelines.excerpts:
+            logger.info("No guidelines available - skipping gap detection")
+            return StructuredResult(
+                value=GapDetectionResult(), repaired=False, finish_reason=None
+            )
+
+        prompt = GAP_PROMPT.format(
+            patient_profile=ConflictDetectionTool._format_profile(profile),
+            clinical_reasoning=ConflictDetectionTool._format_reasoning(reasoning),
+            checks=checks_text,
+            guidelines=format_guidelines_for_model(guidelines),
+        )
+        return await self.medgemma.generate_structured_detailed(
+            prompt=prompt,
+            response_model=GapDetectionResult,
+            system_prompt=GAP_SYSTEM_PROMPT,
+            temperature=0.1,
+            max_tokens=2000,
+        )

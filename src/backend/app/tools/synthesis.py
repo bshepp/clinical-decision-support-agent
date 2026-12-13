@@ -16,10 +16,12 @@ from app.models.schemas import (
     ClinicalReasoningResult,
     ConflictDetectionResult,
     DrugInteractionResult,
+    GapDetectionResult,
     GuidelineRetrievalResult,
     PatientProfile,
+    SynthesisOpinion,
 )
-from app.services.medgemma import MedGemmaService
+from app.services.medgemma import MedGemmaService, StructuredResult
 
 logger = logging.getLogger(__name__)
 
@@ -269,3 +271,103 @@ class SynthesisTool:
             if c.suggested_resolution:
                 parts.append(f"     Suggested resolution: {c.suggested_resolution}")
         return "\n".join(parts)
+
+
+# ──────────────────────────────────────────────
+# Opinion-only synthesis (key-interlock pipeline)
+# ──────────────────────────────────────────────
+
+def format_guidelines_for_model(guidelines: Optional[GuidelineRetrievalResult]) -> str:
+    """Each excerpt as '[id: <id>] <title>' followed by its full text."""
+    if not guidelines or not guidelines.excerpts:
+        return "No guidelines retrieved"
+    parts = []
+    for excerpt in guidelines.excerpts:
+        parts.append(f"[id: {excerpt.guideline_id or 'no id'}] {excerpt.title}")
+        parts.append(excerpt.excerpt)
+    return "\n".join(parts)
+
+
+OPINION_SYSTEM_PROMPT = """You are a clinical decision support assistant. You give your
+opinion on one patient case, for a clinician to read. You do not decide anything.
+
+You are given the patient profile, an initial differential, possible gaps found by an
+earlier step, guideline entries, and a section called SOURCE CHECKS. The source checks
+above your answer were produced by code. Do not restate, summarise or contradict them,
+and do not say that anything was checked or not checked. Leave them to the code.
+
+Give only the following:
+- a short patient summary
+- a revised differential diagnosis, ranked, each with the evidence for and against
+- suggested next steps (tests, referrals, monitoring), each with a priority and a reason
+- guideline-concordant recommendations, in your own words
+- medication_proposals: one entry for each drug you suggest starting, continuing,
+  changing or stopping. Put only the drug's name in drug_name. Put intent as one of
+  start, continue, change, stop. Put the dose in dose_text.
+- quotes: copy the sentence word for word from one entry above and give that entry's id
+  as guideline_id. Do not paraphrase inside a quote. If no entry fits, give no quote.
+
+Be concise and clinically precise. This report supports a clinician's judgment and does
+not replace it."""
+
+
+OPINION_PROMPT = """═══ PATIENT PROFILE ═══
+{patient_profile}
+
+═══ INITIAL CLINICAL REASONING ═══
+{clinical_reasoning}
+
+═══ POSSIBLE GAPS FROM THE EARLIER STEP ═══
+{gaps}
+
+═══ GUIDELINE ENTRIES ═══
+{guidelines}
+
+═══ SOURCE CHECKS (produced by code) ═══
+{checks}
+
+Write your opinion now: patient summary, revised differential, suggested next steps,
+guideline-concordant recommendations, medication_proposals, and quotes (each copied word
+for word from one entry above, with that entry's id)."""
+
+
+class OpinionSynthesisTool:
+    """Asks the model for opinion only. The code-run checks are shown, never asked for."""
+
+    def __init__(self, medgemma: Optional[MedGemmaService] = None):
+        self.medgemma = medgemma or MedGemmaService()
+
+    async def run(
+        self,
+        profile: PatientProfile,
+        reasoning: ClinicalReasoningResult,
+        checks_text: str,
+        guidelines: Optional[GuidelineRetrievalResult],
+        gaps: Optional[GapDetectionResult],
+    ) -> StructuredResult[SynthesisOpinion]:
+        prompt = OPINION_PROMPT.format(
+            patient_profile=SynthesisTool._format_profile(profile),
+            clinical_reasoning=SynthesisTool._format_reasoning(reasoning),
+            gaps=self._format_gaps(gaps),
+            guidelines=format_guidelines_for_model(guidelines),
+            checks=checks_text,
+        )
+        return await self.medgemma.generate_structured_detailed(
+            prompt=prompt,
+            response_model=SynthesisOpinion,
+            system_prompt=OPINION_SYSTEM_PROMPT,
+            temperature=0.2,
+            max_tokens=3000,
+        )
+
+    @staticmethod
+    def _format_gaps(gaps: Optional[GapDetectionResult]) -> str:
+        if not gaps or not gaps.gaps:
+            return "None suggested"
+        lines = []
+        for i, g in enumerate(gaps.gaps, 1):
+            lines.append(
+                f"{i}. [{g.severity.value.upper()}] {g.gap_type.value.upper()}: "
+                f"{g.description} (patient data: {g.patient_data})"
+            )
+        return "\n".join(lines)
