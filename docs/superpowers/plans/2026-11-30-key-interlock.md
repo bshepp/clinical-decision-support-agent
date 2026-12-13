@@ -632,7 +632,7 @@ git commit -m "feat(interlock): interaction, allergy and quote locks"
   - `NLM_ATTRIBUTION = "This product uses publicly available data from the U.S. National Library of Medicine (NLM), National Institutes of Health, Department of Health and Human Services; NLM is not responsible for the product and does not endorse or recommend this or any other product."`
   - `class RxNavDirectory` implementing `DrugDirectory`: `__init__(self, cache_dir: Path, *, client: Optional[httpx.AsyncClient] = None, base_url: str = settings.rxnorm_base_url, timeout: float = settings.source_timeout_seconds, offline: bool = False, min_interval: float = 0.06)`
   - `async def atc_letters(self, name: str) -> set[str]` (used by Task 13)
-  - `async def fetch_version(self) -> str` and `async def fetch_names(self) -> list[str]` (used by Task 13). `fetch_names` applies the length rule itself, because only it sees each entry's `tty`: it returns ingredient names (`tty` `IN`) of four or more characters and brand names (`tty` `BN`) of five or more, and leaves out an entry with any other `tty` (amended 2026-12-12 in Task 13's fix round 2; the first install put 55 four-letter brand names such as Muse, Tact and Stye into the scan vocabulary).
+  - `async def fetch_version(self) -> str` and `async def fetch_names(self) -> list[str]` (used by Task 13). `fetch_names` returns the ingredient names (`tty` `IN`) and brand names (`tty` `BN`) of four or more characters, and leaves out an entry with any other `tty`. Four is the scanner's own `min_length`. There is no stricter rule for brands (amended twice on 2026-12-12 in Task 13's fix rounds: a five-character brand rule was first enforced and then withdrawn, because it took 41 real four-letter brands such as Tums, Soma, Qvar and Breo out of the scan, the spec asks for "RxNorm ingredient and brand names" with no such cutoff, and the scan audit found none of them in the guideline texts; a four-letter brand that proves to be an everyday word goes on `SCAN_STOPLIST` by name).
   - `info`: `id="rxnav"`, `version` read from `cache_dir/meta.json` key `rxnorm_version` or `"not set up"`, `licence="public (NLM terms of service)"`, `standing="public reference data from the U.S. National Library of Medicine, read through its API; not clinically certified for this use"`, `attribution=NLM_ATTRIBUTION`
   - `known_names()` reads `cache_dir/names.json` (a JSON list); `[]` when absent.
 
@@ -1773,13 +1773,13 @@ def test_an_everyday_word_is_not_read_as_an_allergy():
 In `tests/interlock/test_rxnav_directory.py`:
 
 ```python
-async def test_fetch_names_keeps_ingredients_of_four_and_brands_of_five(tmp_path):
+async def test_fetch_names_keeps_ingredients_and_brands_of_four_or_more(tmp_path):
     d, _ = _directory_and_handler(tmp_path, {
         "allconcepts.json": _json({"minConceptGroup": {"minConcept": [
             {"rxcui": "1", "name": "iron", "tty": "IN"}, {"rxcui": "2", "name": "tin", "tty": "IN"},
-            {"rxcui": "3", "name": "Muse", "tty": "BN"}, {"rxcui": "4", "name": "Advil", "tty": "BN"},
+            {"rxcui": "3", "name": "Tums", "tty": "BN"}, {"rxcui": "4", "name": "Abc", "tty": "BN"},
             {"rxcui": "5", "name": "aspirin 81 MG", "tty": "SCDC"}]}})})
-    assert await d.fetch_names() == ["iron", "Advil"]
+    assert await d.fetch_names() == ["iron", "Tums"]
 ```
 
 In `tests/test_ddinter_build.py`:
@@ -1817,7 +1817,7 @@ Expected: `No module named 'app.sources.ddinter_build'`.
 `scripts/setup_sources.py [--sources-dir PATH]`, in order:
 
 1. Download all fourteen category files (`ALL_CATEGORIES`; the owner decided on 2026-12-12 to install the six unlisted ones too) to `<sources-dir>/ddinter/raw/`, one request at a time, skipping files already present. A downloaded file with the right header and no rows is refused like one with the wrong header. Record each file's sha256.
-2. Create `RxNavDirectory(<sources-dir>/rxnav)`. Write `meta.json` with `rxnorm_version` from `fetch_version()` and the setup date. Write `names.json` from `fetch_names()`, which already holds only ingredient names of four or more characters and brand names of five or more.
+2. Create `RxNavDirectory(<sources-dir>/rxnav)`. Write `meta.json` with `rxnorm_version` from `fetch_version()` and the setup date. Write `names.json` from `fetch_names()`, which already holds only ingredient and brand names of four or more characters.
 3. For every distinct DDInter drug: `match_name(directory, name)` gives its key and its ATC letters. All answers go through the cache, so a rerun resumes.
 4. `build_index(...)` and write `<sources-dir>/ddinter/index.json`.
 5. For every drug name and allergy named in `app/demo/cases/*.json` (skip quietly if that folder does not exist yet): call `resolve`, `drug_classes` for each key, and `resolve_class` for each allergy and for every value of `ALLERGY_CLASS_ALIASES`, to warm the cache.
