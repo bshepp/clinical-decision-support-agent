@@ -72,6 +72,17 @@ REASON_OUTCOME: dict[Reason, Outcome] = {
 }
 
 
+REASON_LOCK: dict[Reason, "LockKind"] = {
+    Reason.NO_INTERACTION_LISTED: LockKind.INTERACTION,
+    Reason.INTERACTION_LISTED: LockKind.INTERACTION,
+    Reason.NO_ALLERGY_MATCH: LockKind.ALLERGY,
+    Reason.NO_KNOWN_DRUG_ALLERGIES: LockKind.ALLERGY,
+    Reason.ALLERGY_MATCH: LockKind.ALLERGY,
+    Reason.QUOTE_MATCHES: LockKind.QUOTE,
+    Reason.QUOTE_NOT_IN_ENTRY: LockKind.QUOTE,
+}
+
+
 class SourceInfo(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -87,10 +98,17 @@ class Receipt(BaseModel):
 
     source_id: str
     source_version: str
+    subject: tuple[str, ...]
     query: str
     summary: str
     digest: str
     looked_up_at: datetime
+
+    @model_validator(mode="after")
+    def _names_its_subject(self) -> "Receipt":
+        if not self.subject:
+            raise ValueError("a receipt must name its subject")
+        return self
 
 
 class Finding(BaseModel):
@@ -119,6 +137,8 @@ class LockResult(BaseModel):
     def _check_consistency(self) -> "LockResult":
         if REASON_OUTCOME[self.reason] != self.outcome:
             raise ValueError(f"reason {self.reason.value} does not match outcome {self.outcome.value}")
+        if self.outcome in (Outcome.CLEAR, Outcome.FLAGGED) and REASON_LOCK.get(self.reason) is not self.lock:
+            raise ValueError(f"reason {self.reason.value} does not belong to the {self.lock.value} lock")
         if self.outcome in (Outcome.CLEAR, Outcome.FLAGGED) and not self.receipts:
             raise ValueError(f"{self.outcome.value} requires at least one receipt")
         if self.outcome is Outcome.NOT_CHECKED and self.receipts:

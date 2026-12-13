@@ -5,7 +5,7 @@ import pytest
 
 from app.interlock.locks import normalise_quote, quote_lock, resolve_drug
 from app.interlock.sources import SourceUnavailable
-from app.interlock.types import Outcome, Reason
+from app.interlock.types import Outcome, Reason, digest_of
 from tests.interlock.conftest import NOW, FaultySource, StubCorpus
 
 C, F, N = Outcome.CLEAR, Outcome.FLAGGED, Outcome.NOT_CHECKED
@@ -42,6 +42,7 @@ def test_Q1_details():
     r = quote_lock("g1", "target bp <130/80 for most adults", StubCorpus(), unavailable=None, now=NOW)
     assert r.text == "found word for word in entry g1"
     assert r.receipts[0].source_id == "fixture-corpus"
+    assert r.receipts[0].subject == ("g1", digest_of(normalise_quote("target bp <130/80 for most adults")))
 
 
 def test_Q5_text():

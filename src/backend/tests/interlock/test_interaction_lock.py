@@ -38,6 +38,7 @@ async def test_interaction_rows(directory, interactions, row, subject, others, o
 async def test_I1_details(directory, interactions):
     r = await run(directory, interactions, "zorvane", ["brantol"])
     assert r.receipts[0].source_id == "fixture-interactions"
+    assert r.receipts[0].subject == ("k1",)
     assert r.text == "no interaction listed with brantol"
     assert r.compared_item_ids == ["o1"]
     assert (r.receipts[0].source_version, r.receipts[0].looked_up_at) == ("1", NOW)

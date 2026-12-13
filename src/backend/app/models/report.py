@@ -35,6 +35,7 @@ class ItemChecks(BaseModel):
     as_written: str
     intent: Optional[MedicationIntent]
     normalised_names: list[str]
+    keys: list[str]
     provenance: list[Provenance]
     results: list[LockResult]
 
@@ -63,6 +64,7 @@ class CheckedItem(BaseModel):
     as_written: str
     intent: Optional[MedicationIntent]
     normalised_names: list[str]
+    keys: list[str]
     provenance: list[Provenance]
     checks: list[LockResult]
     status: ItemStatus

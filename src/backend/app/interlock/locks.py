@@ -129,8 +129,9 @@ async def resolve_allergies(
 
 # ---- shared helpers -----------------------------------------------------------
 
-def _receipt(info: SourceInfo, query: str, summary: str, digest: str, now: datetime) -> Receipt:
-    return Receipt(source_id=info.id, source_version=info.version, query=query,
+def _receipt(info: SourceInfo, subject: Sequence[str], query: str, summary: str, digest: str,
+             now: datetime) -> Receipt:
+    return Receipt(source_id=info.id, source_version=info.version, subject=tuple(subject), query=query,
                    summary=summary, digest=digest, looked_up_at=now)
 
 
@@ -235,7 +236,7 @@ def _interaction(
     if findings:
         text = reason_text(Reason.INTERACTION_LISTED,
                            others=", ".join(_dedupe([f.other_name for f in findings])))
-        receipt = _receipt(source.info, "interaction pairs asked: " + "; ".join(pairs), text,
+        receipt = _receipt(source.info, sorted(subject_drug.keys), "interaction pairs asked: " + "; ".join(pairs), text,
                            digest_of({"pairs": pairs, "rows": rows_seen}), now)
         return LockResult(lock=lock, outcome=Outcome.FLAGGED, reason=Reason.INTERACTION_LISTED,
                           text=text, findings=findings, receipts=[receipt],
@@ -256,7 +257,7 @@ def _interaction(
     names = _dedupe([n for o in remaining if o.resolved
                      for k, n in zip(o.resolved.keys, o.resolved.names) if k not in subject_keys])
     text = reason_text(Reason.NO_INTERACTION_LISTED, others=", ".join(names))
-    receipt = _receipt(source.info, "interaction pairs asked: " + "; ".join(pairs), text,
+    receipt = _receipt(source.info, sorted(subject_drug.keys), "interaction pairs asked: " + "; ".join(pairs), text,
                        digest_of({"pairs": pairs, "rows": []}), now)
     return LockResult(lock=lock, outcome=Outcome.CLEAR, reason=Reason.NO_INTERACTION_LISTED,
                       text=text, receipts=[receipt], compared_item_ids=compared,
@@ -353,7 +354,7 @@ async def _allergy(
 
     if matches:
         text = reason_text(Reason.ALLERGY_MATCH, allergens="; ".join(matches))
-        receipt = _receipt(directory.info, query, text, digest, now)
+        receipt = _receipt(directory.info, sorted(keys), query, text, digest, now)
         return LockResult(lock=lock, outcome=Outcome.FLAGGED, reason=Reason.ALLERGY_MATCH,
                           text=text, receipts=[receipt])
 
@@ -362,7 +363,7 @@ async def _allergy(
     if not record.allergens:
         if record.no_known_phrase:
             text = reason_text(Reason.NO_KNOWN_DRUG_ALLERGIES)
-            receipt = _receipt(PATIENT_NOTE_SOURCE, "text scan for a no-known-allergies statement",
+            receipt = _receipt(PATIENT_NOTE_SOURCE, sorted(keys), "text scan for a no-known-allergies statement",
                                text, digest_of(record.no_known_phrase), now)
             return LockResult(lock=lock, outcome=Outcome.CLEAR,
                               reason=Reason.NO_KNOWN_DRUG_ALLERGIES, text=text, receipts=[receipt])
@@ -374,7 +375,7 @@ async def _allergy(
 
     text = reason_text(Reason.NO_ALLERGY_MATCH,
                        allergens="; ".join(_allergen_label(a) for a in resolved_allergens))
-    receipt = _receipt(directory.info, query, text, digest, now)
+    receipt = _receipt(directory.info, sorted(keys), query, text, digest, now)
     return LockResult(lock=lock, outcome=Outcome.CLEAR, reason=Reason.NO_ALLERGY_MATCH,
                       text=text, receipts=[receipt])
 
@@ -458,12 +459,13 @@ def _quote(
         return not_checked(lock, Reason.ENTRY_NOT_FOUND)
     digest = digest_of(entry.text)
     query = f"quote lookup in entry {entry.id}"
+    quote_subject = (entry.id, digest_of(normalise_quote(quoted_text)))
     if _whole_word_occurrence(normalise_quote(quoted_text), normalise_quote(entry.text)):
         text = reason_text(Reason.QUOTE_MATCHES, entry_id=entry.id)
-        receipt = _receipt(corpus.info, query, text, digest, now)
+        receipt = _receipt(corpus.info, quote_subject, query, text, digest, now)
         return LockResult(lock=lock, outcome=Outcome.CLEAR, reason=Reason.QUOTE_MATCHES,
                           text=text, receipts=[receipt])
     text = reason_text(Reason.QUOTE_NOT_IN_ENTRY, entry_title=entry.title)
-    receipt = _receipt(corpus.info, query, text, digest, now)
+    receipt = _receipt(corpus.info, quote_subject, query, text, digest, now)
     return LockResult(lock=lock, outcome=Outcome.FLAGGED, reason=Reason.QUOTE_NOT_IN_ENTRY,
                       text=text, receipts=[receipt])

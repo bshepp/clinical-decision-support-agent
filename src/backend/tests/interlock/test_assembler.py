@@ -7,12 +7,12 @@ import pytest
 
 from app.agent.assembler import OpinionInput, assemble_report
 from app.agent.checks import run_checks
-from app.interlock.types import LockKind, Outcome, Reason
+from app.interlock.types import LockKind, Outcome, Provenance, Reason
 from app.interlock.wording import (
     CHECKS_HEADING, INCOMPLETE_NOTE, NOT_CHECKED_BY_THIS_SYSTEM, OPINION_HEADING,
     RELEASED_FOOTNOTE, SCAN_NOT_INSTALLED_NOTE, SCRIPTED_NOTE,
 )
-from app.models.report import CheckOutcome, ItemStatus
+from app.models.report import CheckOutcome, ItemGroup, ItemStatus
 from app.models.schemas import AgentStep, AgentStepStatus, QuoteProposal
 from tests.interlock.conftest import NOW, _p, _report_item, req
 
@@ -134,6 +134,85 @@ async def test_current_medications_and_mentions_get_their_own_status(sources):
     assert [i.as_written for i in report.checks.released] == ["brantol"]
 
 
+def _without_item(outcome, name):
+    return outcome.model_copy(update={"items": [i for i in outcome.items if i.as_written.casefold() != name]})
+
+
+async def test_a_proposal_missing_from_the_outcome_is_held_not_dropped(sources):
+    outcome = _without_item(await run_checks(req(proposals=[_p("brantol")]), sources, now=NOW), "brantol")
+    report = _assemble(outcome, sources, opinion=_opinion(
+        medication_proposals=[_p("brantol", "continue"), _p("zorvane", "stop")]))
+    assert report.checks.released == []
+    assert [i.as_written for i in report.checks.held] == ["brantol"]
+    item = report.checks.held[0]
+    assert (item.group, item.intent, item.normalised_names, item.provenance, item.keys) == (
+        ItemGroup.PROPOSAL, _p("brantol", "continue").intent, [], [Provenance.PROPOSAL], [])
+    assert [(c.lock, c.reason) for c in item.checks] == [
+        (LockKind.INTERACTION, Reason.NOT_RUN), (LockKind.ALLERGY, Reason.NOT_RUN)]
+
+
+async def test_two_spellings_of_one_proposed_drug_keep_two_lines(sources):
+    proposals = [_p("zorvane"), _p("Zorvex")]
+    outcome = await run_checks(req(proposals=proposals), sources, now=NOW)
+    report = _assemble(outcome, sources, opinion=_opinion(medication_proposals=proposals))
+    shown = report.checks.held + report.checks.released
+    assert sorted(i.as_written for i in shown) == ["Zorvex", "zorvane"]
+
+
+async def test_a_proposal_with_no_drug_name_is_held(sources):
+    blank = _p("   ")
+    outcome = await run_checks(req(proposals=[blank]), sources, now=NOW)
+    report = _assemble(outcome, sources, opinion=_opinion(medication_proposals=[blank]))
+    assert report.checks.released == []
+    assert [i.as_written for i in report.checks.held] == ["   "]
+    assert {c.reason for c in report.checks.held[0].checks} == {Reason.NOT_RUN}
+
+
+async def test_a_result_relabelled_as_another_lock_is_refused(sources):
+    outcome = await run_checks(req(patient_text="On zorvane. Allergic to tessaline.",
+                                   proposals=[_p("tessaline")]), sources, now=NOW)
+    item = next(i for i in outcome.items if i.group is ItemGroup.PROPOSAL)
+    interaction = next(r for r in item.results if r.lock is LockKind.INTERACTION)
+    assert interaction.outcome is Outcome.CLEAR
+    relabelled = interaction.model_copy(update={"lock": LockKind.ALLERGY})
+    tampered = _edit_item(outcome, "tessaline", lambda rs: [
+        relabelled if r.lock is LockKind.ALLERGY else r for r in rs])
+    report = _assemble(tampered, sources, opinion=_opinion(medication_proposals=[_p("tessaline")]))
+    shown = [i for i in report.checks.held + report.checks.released if i.as_written == "tessaline"]
+    assert [i.status for i in shown] == [ItemStatus.HELD] and report.checks.released == []
+    allergy = [c for c in shown[0].checks if c.lock is LockKind.ALLERGY]
+    assert [c.reason for c in allergy] == [Reason.NO_VALID_RECEIPT]
+
+
+async def test_clear_results_copied_from_another_item_are_refused(sources):
+    outcome = await run_checks(req(proposals=[_p("brantol"), _p("quellimab")]), sources, now=NOW)
+    brantol = next(i for i in outcome.items if i.as_written == "brantol")
+    assert all(r.outcome is Outcome.CLEAR for r in brantol.results)
+    tampered = _edit_item(outcome, "quellimab", lambda rs: list(brantol.results))
+    report = _assemble(tampered, sources, opinion=_opinion(
+        medication_proposals=[_p("brantol"), _p("quellimab")]))
+    assert [i.as_written for i in report.checks.released] == ["brantol"]
+    quellimab = _report_item(report, "quellimab")
+    assert quellimab.status is ItemStatus.HELD
+    assert [c.reason for c in quellimab.checks] == [Reason.NO_VALID_RECEIPT, Reason.NO_VALID_RECEIPT]
+
+
+async def test_a_quote_shown_as_verified_must_be_the_quote_that_was_checked(sources):
+    good = QuoteProposal(guideline_id="g1", quoted_text="Target BP <130/80 for most adults.")
+    outcome = await run_checks(req(quotes=[("synthesis", good)]), sources, now=NOW)
+    q = outcome.quotes[0]
+    edited = outcome.model_copy(update={"quotes": [
+        q.model_copy(update={"quoted_text": "Target BP <180/100 for most adults."})]})
+    shown = _assemble(edited, sources).quotes[0]
+    assert shown.check.reason is Reason.NO_VALID_RECEIPT and shown.quoted_text is None
+    relabelled = outcome.model_copy(update={"quotes": [
+        q.model_copy(update={"check": q.check.model_copy(update={"lock": LockKind.ALLERGY})})]})
+    shown = _assemble(relabelled, sources).quotes[0]
+    assert shown.check.reason is Reason.NO_VALID_RECEIPT and shown.quoted_text is None
+    assert shown.check.lock is LockKind.QUOTE
+    assert _assemble(outcome, sources).quotes[0].quoted_text == good.quoted_text
+
+
 def test_no_check_outcome_means_everything_is_held(sources):
     opinion = _opinion(medication_proposals=[_p("brantol"), _p("zorvane", "stop")],
                        quotes=[QuoteProposal(guideline_id="g1", quoted_text="five words are needed here")])
@@ -158,8 +237,7 @@ def test_no_check_outcome_with_an_unusable_failure_reason_still_holds(sources):
 
 def test_no_check_outcome_covers_gap_quotes_too(sources):
     from app.models.schemas import ConflictType, PossibleGap, Severity
-    gap = PossibleGap(gap_type=ConflictType.OMISSION if hasattr(ConflictType, "OMISSION") else list(ConflictType)[0],
-                      severity=Severity.MODERATE if hasattr(Severity, "MODERATE") else list(Severity)[0],
+    gap = PossibleGap(gap_type=ConflictType.OMISSION, severity=list(Severity)[0],
                       quote=QuoteProposal(guideline_id="g2", quoted_text="a gap quote with enough words"))
     opinion = _opinion(quotes=[QuoteProposal(guideline_id="g1", quoted_text="a first quote with enough words")],
                        possible_gaps=[gap])

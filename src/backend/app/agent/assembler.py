@@ -14,8 +14,9 @@ from typing import Any, Literal, Optional, Sequence
 from pydantic import BaseModel
 
 from app.agent.checks import safe_not_checked
+from app.interlock.locks import normalise_quote
 from app.interlock.types import (
-    LockKind, LockResult, Outcome, Provenance, REASON_OUTCOME, Reason, SourceInfo,
+    LockKind, LockResult, Outcome, Provenance, Reason, SourceInfo, digest_of,
 )
 from app.interlock.wording import (
     CHECKS_HEADING, INCOMPLETE_NOTE, NOT_CHECKED_BY_THIS_SYSTEM, OPINION_HEADING,
@@ -87,28 +88,41 @@ def collect_model_text(opinion: OpinionInput) -> str:
 
 # ---- receipts and results ---------------------------------------------------------
 
-def _receipts_valid(result: LockResult, source_ids: set[str], run_started: datetime) -> bool:
+def _revalidated(result: LockResult) -> Optional[LockResult]:
+    """A copied or edited result skips the validators; run them again from the dumped form."""
+    try:
+        return LockResult.model_validate(result.model_dump())
+    except Exception:
+        return None
+
+
+def _receipts_ok(result: LockResult, subject_ok, source_ids: set[str], run_started: datetime) -> bool:
     if not result.receipts:
         return False
     try:
         return all(r.source_id in source_ids and _DIGEST.fullmatch(r.digest) is not None
-                   and r.looked_up_at >= run_started for r in result.receipts)
+                   and r.looked_up_at >= run_started and subject_ok(r) for r in result.receipts)
     except Exception:
         return False
 
 
-def _vetted(result: LockResult, source_ids: set[str], run_started: datetime) -> LockResult:
-    """CLEAR or FLAGGED survives only with a consistent reason and valid receipts."""
-    if result.outcome is Outcome.NOT_CHECKED:
-        return result if not result.receipts else safe_not_checked(result.lock, Reason.NO_VALID_RECEIPT)
-    if REASON_OUTCOME.get(result.reason) is not result.outcome \
-            or not _receipts_valid(result, source_ids, run_started):
-        return safe_not_checked(result.lock, Reason.NO_VALID_RECEIPT)
-    return result
+def _vetted(result: LockResult, allowed: tuple[LockKind, ...], subject_ok,
+            source_ids: set[str], run_started: datetime) -> LockResult:
+    """CLEAR or FLAGGED survives only if it is internally consistent, belongs to an
+    allowed lock, and carries valid receipts about the right subject."""
+    fresh = _revalidated(result)
+    if fresh is not None and fresh.outcome is Outcome.NOT_CHECKED and fresh.lock in allowed:
+        return fresh
+    if fresh is not None and fresh.lock in allowed and _receipts_ok(fresh, subject_ok, source_ids, run_started):
+        return fresh
+    return safe_not_checked(result.lock if result.lock in allowed else allowed[0], Reason.NO_VALID_RECEIPT)
 
 
 def _checked_item(item: ItemChecks, source_ids: set[str], run_started: datetime) -> CheckedItem:
-    checks = [_vetted(r, source_ids, run_started) for r in item.results]
+    subject = tuple(sorted(item.keys))
+    checks = [_vetted(r, _REQUIRED_LOCKS, lambda rc: bool(subject) and rc.subject == subject,
+                      source_ids, run_started)
+              for r in item.results if r.lock in _REQUIRED_LOCKS]
     present = {c.lock for c in checks}
     for lock in _REQUIRED_LOCKS:
         if lock not in present:
@@ -116,12 +130,19 @@ def _checked_item(item: ItemChecks, source_ids: set[str], run_started: datetime)
     released = all(c.outcome is Outcome.CLEAR for c in checks)
     return CheckedItem(
         item_id=item.item_id, group=item.group, as_written=item.as_written, intent=item.intent,
-        normalised_names=list(item.normalised_names), provenance=list(item.provenance),
-        checks=checks, status=ItemStatus.RELEASED if released else ItemStatus.HELD)
+        normalised_names=list(item.normalised_names), keys=list(item.keys),
+        provenance=list(item.provenance), checks=checks,
+        status=ItemStatus.RELEASED if released else ItemStatus.HELD)
 
 
 def _checked_quote(q: QuoteCheck, source_ids: set[str], run_started: datetime) -> QuoteCheck:
-    check = _vetted(q.check, source_ids, run_started)
+    def subject_ok(receipt) -> bool:
+        if q.check.outcome is not Outcome.CLEAR:
+            return True
+        return (q.quoted_text is not None and len(receipt.subject) == 2
+                and receipt.subject[1] == digest_of(normalise_quote(q.quoted_text)))
+
+    check = _vetted(q.check, (LockKind.QUOTE,), subject_ok, source_ids, run_started)
     return q.model_copy(update={
         "check": check,
         "quoted_text": q.quoted_text if check.outcome is Outcome.CLEAR else None})
@@ -136,14 +157,14 @@ def _fallback_outcome(opinion: OpinionInput, fallback_current: Sequence[str],
     def item(group: ItemGroup, item_id: str, name: str, intent: Optional[MedicationIntent],
              provenance: Provenance) -> ItemChecks:
         return ItemChecks(item_id=item_id, group=group, as_written=name, intent=intent,
-                          normalised_names=[], provenance=[provenance],
+                          normalised_names=[], keys=[], provenance=[provenance],
                           results=[_failed(k, failure) for k in _REQUIRED_LOCKS])
 
     items: list[ItemChecks] = []
     seen: set[str] = set()
     for p in opinion.medication_proposals:
         name = p.drug_name.strip()
-        if p.intent is MedicationIntent.STOP or not name or name.casefold() in seen:
+        if p.intent is MedicationIntent.STOP or name.casefold() in seen:
             continue
         seen.add(name.casefold())
         items.append(item(ItemGroup.PROPOSAL, f"p{len(seen)}", name, p.intent, Provenance.PROPOSAL))
@@ -167,6 +188,26 @@ def _fallback_outcome(opinion: OpinionInput, fallback_current: Sequence[str],
                         no_known_allergies_phrase=None, scan_vocabulary_size=-1, scan_ignores=[])
 
 
+def _with_every_proposal(opinion: OpinionInput, items: Sequence[ItemChecks]) -> list[ItemChecks]:
+    """Every non-stop proposal in the opinion gets an item: its own from the outcome,
+    or a held one that says its checks did not run."""
+    by_name = {i.as_written.strip().casefold(): i for i in items
+               if i.group is ItemGroup.PROPOSAL and i.as_written.strip()}
+    out = [i for i in items if i.group is not ItemGroup.PROPOSAL]
+    proposals: list[ItemChecks] = []
+    used: set[str] = set()
+    for p in opinion.medication_proposals:
+        key = p.drug_name.strip().casefold()
+        if p.intent is MedicationIntent.STOP or key in used:
+            continue
+        used.add(key)
+        proposals.append(by_name.get(key) or ItemChecks(
+            item_id=f"u{len(used)}", group=ItemGroup.PROPOSAL, as_written=p.drug_name, intent=p.intent,
+            normalised_names=[], keys=[], provenance=[Provenance.PROPOSAL], results=[]))
+    proposals += [i for k, i in by_name.items() if k not in used]
+    return proposals + out
+
+
 def _held_order(item: CheckedItem) -> int:
     return 0 if any(c.outcome is Outcome.FLAGGED for c in item.checks) else 1
 
@@ -187,7 +228,8 @@ def assemble_report(
     effective = outcome if outcome is not None else _fallback_outcome(opinion, fallback_current, failure)
     source_ids = {s.id for s in sources}
 
-    items = [_checked_item(i, source_ids, run_started) for i in effective.items]
+    items = [_checked_item(i, source_ids, run_started)
+             for i in (effective.items if not ran else _with_every_proposal(opinion, effective.items))]
     proposals = [i for i in items if i.group is ItemGroup.PROPOSAL]
     held = sorted((i for i in proposals if i.status is ItemStatus.HELD), key=_held_order)
     released = [i for i in proposals if i.status is ItemStatus.RELEASED]
@@ -222,7 +264,7 @@ def assemble_report(
         sources=list(sources),
         pipeline=[PipelineLine(step_id=s.step_id, status=s.status,
                                note=STEP_NOTE["timed_out"] if s.timed_out
-                               else STEP_NOTE.get(s.status.value, "not run"))
+                               else STEP_NOTE.get(s.status.value, STEP_NOTE["pending"]))
                   for s in steps],
         scripted_note=SCRIPTED_NOTE if scripted else None,
         generated_at=now,

@@ -21,6 +21,7 @@ def _receipt() -> Receipt:
     return Receipt(
         source_id="fixture-source",
         source_version="1",
+        subject=("k1",),
         query="halcetin",
         summary="fixture lookup",
         digest=digest_of([]),
@@ -77,6 +78,17 @@ def test_not_checked_factory_refuses_a_clear_reason():
 def test_results_and_receipts_are_frozen():
     with pytest.raises(ValidationError):
         _receipt().summary = "changed"
+
+
+def test_a_clear_reason_must_belong_to_the_lock():
+    with pytest.raises(ValidationError):
+        LockResult(lock=LockKind.ALLERGY, outcome=Outcome.CLEAR,
+                   reason=Reason.NO_INTERACTION_LISTED, text="x", receipts=[_receipt()])
+
+
+def test_a_receipt_must_name_its_subject():
+    with pytest.raises(ValidationError):
+        Receipt(**(_receipt().model_dump() | {"subject": ()}))
 
 
 def test_digest_ignores_key_order_and_is_sha256_hex():

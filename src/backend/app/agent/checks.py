@@ -90,10 +90,18 @@ async def _resolve(entry_id: str, name: str, sources: SourceSet) -> CheckedDrug:
         return await resolve_drug(entry_id, name, _Failing())  # type: ignore[arg-type]
 
 
-def _merge_key(drug: Optional[CheckedDrug], name: str):
+def _identity(drug: Optional[CheckedDrug], name: str):
+    """Which drug this is: its resolved keys, else its casefolded name."""
     if drug is not None and drug.resolved is not None:
         return ("keys", frozenset(drug.resolved.keys))
     return ("name", name.casefold())
+
+
+def _merge_key(drug: Optional[CheckedDrug], name: str, group: ItemGroup):
+    # Proposals merge on the name only: every proposal the model wrote keeps its own line.
+    if group is ItemGroup.PROPOSAL:
+        return ("name", name.casefold())
+    return _identity(drug, name)
 
 
 async def _build_items(request: CheckRequest, sources: SourceSet):
@@ -124,7 +132,7 @@ async def _build_items(request: CheckRequest, sources: SourceSet):
                 if cf not in resolved_once:
                     resolved_once[cf] = await _resolve("?", entry.name, sources)
                 drug = resolved_once[cf]
-            key = _merge_key(drug, entry.name)
+            key = _merge_key(drug, entry.name, group)
             if key in merged:
                 for p in entry.provenance:
                     if p not in merged[key][0].provenance:
@@ -134,16 +142,18 @@ async def _build_items(request: CheckRequest, sources: SourceSet):
             order.append(key)
         for key in order:
             entry, drug = merged[key]
-            if group is ItemGroup.MENTION and key in seen_keys:
+            identity = _identity(drug, entry.name)
+            if group is ItemGroup.MENTION and identity in seen_keys:
                 continue
             index = sum(1 for i in items if i.group is group) + 1
             item_id = f"{prefix}{index}"
             if group is not ItemGroup.MENTION:
-                seen_keys.add(key)
+                seen_keys.add(identity)
             names = list(drug.resolved.names) if drug is not None and drug.resolved is not None else []
+            keys = sorted(drug.resolved.keys) if drug is not None and drug.resolved is not None else []
             items.append(ItemChecks(
                 item_id=item_id, group=group, as_written=entry.name, intent=entry.intent,
-                normalised_names=names, provenance=list(entry.provenance), results=[]))
+                normalised_names=names, keys=keys, provenance=list(entry.provenance), results=[]))
             drugs.append(drug.model_copy(update={"item_id": item_id, "as_written": entry.name})
                          if drug is not None else None)
     return items, drugs
@@ -182,7 +192,10 @@ async def run_checks(request: CheckRequest, sources: SourceSet, *, now: datetime
         record = await _allergy_record(request, sources, allergy_entries, phrase)
         checked = [d for d in drugs if d is not None]
         for item, drug in zip(items, drugs):
-            assert drug is not None
+            if drug is None:  # cannot happen when checks are on; never leave an item unchecked
+                item.results = [safe_not_checked(k, Reason.LOCK_FAILED)
+                                for k in (LockKind.INTERACTION, LockKind.ALLERGY)]
+                continue
             others = [d for d in checked if d.item_id != item.item_id]
             try:
                 interaction = interaction_lock(drug, others, sources.interactions,

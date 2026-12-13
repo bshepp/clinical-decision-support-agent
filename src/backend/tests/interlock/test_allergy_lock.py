@@ -48,11 +48,13 @@ async def test_allergy_rows(directory, row, subject, allergies, phrase, outcome,
 async def test_A1_receipt(directory):
     r = await run(directory, "zorvane", ["tessaline"])
     assert r.receipts[0].source_id == "fixture-directory"
+    assert r.receipts[0].subject == ("k1",)
 
 
 async def test_A10_receipt_is_the_note(directory):
     r = await run(directory, "zorvane", [], "NKDA")
     assert r.receipts[0].source_id == "patient-note"
+    assert r.receipts[0].subject == ("k1",)
 
 
 async def test_A13_unreliable_list(directory):

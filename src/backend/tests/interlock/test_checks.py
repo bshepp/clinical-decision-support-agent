@@ -181,3 +181,18 @@ async def test_render_never_prints_the_written_name(sources):
     text = render_checks_for_model(out)
     assert "ZORVEX" not in text and "Unknownium" not in text
     assert "unrecognised name: NOT CHECKED" in text
+
+
+async def test_proposals_merge_on_the_name_only_never_on_keys(sources):
+    out = await run_checks(req(proposals=[_p("zorvane"), _p("Zorvex"), _p(" ZORVANE ")]), sources, now=NOW)
+    proposals = [i for i in out.items if i.group is ItemGroup.PROPOSAL]
+    assert [i.as_written for i in proposals] == ["zorvane", "Zorvex"]
+    assert [i.keys for i in proposals] == [["k1"], ["k1"]]
+
+
+async def test_every_checked_result_names_the_item_keys_as_its_subject(sources):
+    out = await run_checks(req(proposals=[_p("Duobrant")]), sources, now=NOW)
+    item = _item(out, "Duobrant")
+    assert item.keys == ["k3", "k4"]
+    assert all(r.receipts and all(x.subject == ("k3", "k4") for x in r.receipts) for r in item.results
+               if r.outcome is not Outcome.NOT_CHECKED)
