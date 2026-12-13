@@ -298,6 +298,7 @@ def test_attribution_and_version(tmp_path):
     assert d.info.version == "02-Nov-2026" and d.info.attribution == NLM_ATTRIBUTION
     assert d.info.id == "rxnav"
     assert d.info.licence == "public (NLM terms of service)"
+    assert "MED-RT contraindicated-class" in d.info.standing and d.info.standing.endswith("can be missing from them.")
 
 
 def test_version_not_set_up_without_meta(tmp_path):

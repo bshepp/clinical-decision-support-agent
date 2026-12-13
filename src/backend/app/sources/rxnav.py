@@ -149,7 +149,10 @@ class RxNavDirectory:
             version=self._read_version(),
             licence="public (NLM terms of service)",
             standing=("public reference data from the U.S. National Library of Medicine, "
-                      "read through its API; not clinically certified for this use"),
+                      "read through its API; not clinically certified for this use. "
+                      "Drug classes are what RxClass lists under its MED-RT contraindicated-class "
+                      "and DailyMed chemical-structure relations; a drug that belongs to a class "
+                      "can be missing from them."),
             attribution=NLM_ATTRIBUTION,
         )
 

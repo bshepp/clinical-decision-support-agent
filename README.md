@@ -93,7 +93,7 @@ The report puts checks first (held before released), then guideline quotes, then
 
 ### The lock pass and its sources
 
-The lock pass re-runs every lookup from scratch on the final text. Interactions come from DDInter, with both sides of a pair compared by RxNorm ingredient. Drug names are resolved by exact-name search in NLM RxNav (never approximate search). Allergy classes come from RxClass. Guideline quotes are checked against the bundled guideline corpus, which holds short summaries, not the guidelines.
+The lock pass re-runs every lookup from scratch on the final text. Interactions come from DDInter, with both sides of a pair compared by RxNorm ingredient. Drug names are resolved by exact or normalized match in NLM RxNav (RxNav's `search=2`), never approximate search. Allergy classes come from RxClass. Guideline quotes are checked against the bundled guideline corpus, which holds short summaries, not the guidelines.
 
 The interaction source, as installed on 2026-12-12: all fourteen DDInter category files, 222,662 pairs over 1,798 drugs. The DDInter 2.0 paper reports about 302,516 pairs, so this is not the whole database. 26 DDInter drug names have no RxNorm match and the 2,883 pairs that mention them are left out. A DDInter entry written as "Name (qualifier)" that has no match of its own takes the key of its bare name. Six of the fourteen files are served by the site but are not listed on its download page. A later install can differ. Every report prints this standing line itself.
 
@@ -170,11 +170,16 @@ FHIR, CDS Hooks and MCP are switched off. A guard at the top of `app/api/fhir.py
 1. An interaction that DDInter lists only under one of the names with no RxNorm match is not found, so such a pair can read as "no interaction listed". The index file lists the unmatched names and every report counts them.
 2. DDInter gives many pairs the severity "Unknown"; such a row still flags. At the install of 2026-12-12, among forty common drugs (780 pairs), 688 pairs (88%) have a row, and 396 of those rows are at level "Unknown". A released item is therefore uncommon.
 3. The assembler checks that each receipt names the ingredient keys of the item it is attached to and that the lock kind matches, but it cannot tell whether an item's name and its keys belong together. Only lock code builds receipts and the model never writes them.
-4. When a recorded allergy is a single drug and the class source holds no class for that drug, the allergy check compares ingredients only. A different drug of the same family is then not flagged, and its line can read clear.
+4. When a recorded allergy is a single drug and the class source holds no class for that drug, the allergy check compares ingredients only. A different drug of the same family is then not flagged, and its line can read clear. For example, an allergy recorded as amoxicillin does not flag ampicillin when the class source holds no class for amoxicillin, although both are penicillins.
 5. An allergy entry with a note in brackets, such as "penicillin (anaphylaxis)", is not matched as written; the allergy check then reads not checked for every item that is not flagged.
 6. The text scan ignores a short list of everyday words that are also drug names (each report lists them); inside allergy statements it ignores only air, today, thrive, water and lead. Four-letter brand names that are also ordinary words or names (stye, muse, tact, ella) are read as medication mentions.
 7. If the model's answer has a stray unclosed bracket before an otherwise complete JSON object, the step fails instead of recovering the object.
 8. One live run against the real model has not been done; it needs the GPU endpoint switched on.
+9. Class allergies, measured against RxNav on 2026-12-12. With an allergy recorded as a class: all 9 common penicillins tried and 9 of the 10 ingredients RxClass lists under Penicillins are flagged (the one missed is the skin-test reagent benzylpenicilloyl polylysine); all 17 ingredients RxClass lists under Cephalosporins are flagged, and all 14 common cephalosporins tried. For Sulfonamides the class data is incomplete: sulfamethoxazole, sulfadiazine, sulfacetamide, furosemide, hydrochlorothiazide, acetazolamide and bumetanide are flagged, but sulfasalazine, glipizide, glyburide and dapsone carry class data that does not include Sulfonamides, so against a recorded sulfa allergy their line reads clear. So do the sulfonamide-containing protease inhibitors darunavir, fosamprenavir and tipranavir. Celecoxib and sumatriptan have no class data and read not checked.
+10. Where the classes come from: RxClass's MED-RT "contraindicated with chemical class" and DailyMed "chemical structure" relations. The first also records drug-drug contraindications, so an allergy recorded as a single drug can flag another drug only because both list the same "contraindicated with" entry.
+11. The allergy text scan reads sentences that contain an "allerg..." word and lists under an allergy heading. It does not read "hypersensitivity", "intolerance" or "adverse reaction". A no-known-allergies statement about someone else (for example in the family history) is read as the patient's.
+12. A receipt shows the RxNorm version recorded at setup. An answer fetched and cached later carries the same label, and cached answers do not expire.
+13. Quotes are matched literally. A quote is cleared when its words appear in the entry word for word; the entry may go on to qualify or negate them.
 
 Drug-name and class data: This product uses publicly available data from the U.S. National Library of Medicine (NLM), National Institutes of Health, Department of Health and Human Services; NLM is not responsible for the product and does not endorse or recommend this or any other product.
 
@@ -440,7 +445,7 @@ python -m pytest tests/
 | API | FastAPI, WebSocket, Pydantic v2 | REST endpoints + real-time streaming |
 | LLM | MedGemma 27B Text IT (via HuggingFace Dedicated Endpoint) | Clinical reasoning + synthesis |
 | RAG | ChromaDB, sentence-transformers (all-MiniLM-L6-v2) | Clinical guideline retrieval |
-| Drug Data | DDInter 2.0 (interaction table, downloaded at setup), NLM RxNav (drug names, exact-name search only), NLM RxClass (drug classes for allergy matching) | Lock pass: interaction and allergy checks on every proposed medication. The NLM RxNav pairwise *interaction* API was retired in January 2024 and is not used |
+| Drug Data | DDInter 2.0 (interaction table, downloaded at setup), NLM RxNav (drug names, exact or normalized match with `search=2`, never approximate search), NLM RxClass (drug classes for allergy matching) | Lock pass: interaction and allergy checks on every proposed medication. The NLM RxNav pairwise *interaction* API was retired in January 2024 and is not used |
 | Validation | Pydantic | Structured output validation across all pipeline steps |
 | External Validation | MedQA, MTSamples, PMC Case Reports | Diagnostic accuracy & parse quality benchmarking |
 
