@@ -91,7 +91,7 @@ function ItemList({ title, items, note }: { title: string; items: CheckedItem[];
           ))}
         </ul>
       )}
-      {note && <p className="text-xs text-gray-500 mt-2 italic">{note}</p>}
+      {note && items.length > 0 && <p className="text-xs text-gray-500 mt-2 italic">{note}</p>}
     </section>
   );
 }

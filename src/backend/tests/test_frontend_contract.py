@@ -15,8 +15,10 @@ def test_types_file_names_every_report_field():
     ts = (FRONTEND / "lib" / "reportTypes.ts").read_text(encoding="utf-8")
     for model in [InterlockedReport, ChecksSection, CheckedItem, QuoteCheck, OpinionSection,
                   PipelineLine, LockResult, Receipt, Finding, SourceInfo]:
+        block = re.search(rf"export interface {model.__name__} \{{(.*?)\n\}}", ts, re.S)
+        assert block, f"interface {model.__name__}"
         for field in model.model_fields:
-            assert re.search(rf"\b{field}\??:", ts), f"{model.__name__}.{field}"
+            assert re.search(rf"^\s+{field}\??:", block.group(1), re.M), f"{model.__name__}.{field}"
 
 
 def test_stale_copy_is_gone():

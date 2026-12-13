@@ -12,6 +12,16 @@ import {
 
 const NONE = "None.";
 
+/** Line breaks collapsed to single spaces, so a value stays on one line. */
+function oneLine(text: string): string {
+  return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+}
+
+/** Model-written text as a blockquote: "> " starts every line, continuation lines included. */
+function quote(text: string, indent = ""): string[] {
+  return text.split(/\r?\n/).map((l) => `${indent}> ${l}`);
+}
+
 function receiptLines(check: LockResult, indent: string): string[] {
   return check.receipts.map((r) => `${indent}- receipt: ${r.source_id} ${r.source_version}: ${r.summary}`);
 }
@@ -19,8 +29,10 @@ function receiptLines(check: LockResult, indent: string): string[] {
 function itemLines(item: CheckedItem): string[] {
   const lines: string[] = [];
   const origin = item.provenance.map((p) => PROVENANCE_LABEL[p] ?? p).join("; ");
-  lines.push(`- **${itemName(item)}** (${origin})`);
+  const intent = item.intent ? ` · ${item.intent}` : "";
+  lines.push(`- **${oneLine(itemName(item))}** (${origin}${intent})`);
   const findings = itemFindings(item.checks);
+  if (item.checks.length === 0) lines.push(`  - ${NONE}`);
   item.checks.forEach((check, i) => {
     lines.push(`  - [${statusStyle(check.outcome).label}] ${check.lock}: ${check.text}`);
     findings[i].forEach((f) => lines.push(`    - ${findingLine(f)}`));
@@ -34,12 +46,12 @@ function itemSection(title: string, items: CheckedItem[], note?: string): string
   if (items.length === 0) lines.push(NONE);
   else items.forEach((it) => lines.push(...itemLines(it)));
   lines.push("");
-  if (note) lines.push(`*${note}*`, "");
+  if (note && items.length > 0) lines.push(`*${note}*`, "");
   return lines;
 }
 
 function bullets(values: string[]): string[] {
-  return values.length === 0 ? [NONE] : values.map((v) => `- ${v}`);
+  return values.length === 0 ? [NONE] : values.map((v) => `- ${oneLine(v)}`);
 }
 
 /**
@@ -73,8 +85,8 @@ export function reportToMarkdown(report: InterlockedReport): string {
   lines.push("## Guideline quotes", "");
   if (report.quotes.length === 0) lines.push(NONE);
   report.quotes.forEach((q) => {
-    lines.push(`- [${statusStyle(q.check.outcome).label}] ${q.entry_title ?? q.cited_id_as_written} (${q.origin})`);
-    if (q.quoted_text !== null) lines.push(`  > ${q.quoted_text}`);
+    lines.push(`- [${statusStyle(q.check.outcome).label}] ${oneLine(q.entry_title ?? q.cited_id_as_written)} (${q.origin})`);
+    if (q.quoted_text !== null) lines.push(...quote(q.quoted_text, "  "));
     lines.push(`  - ${q.check.text}`);
     lines.push(...receiptLines(q.check, "  "));
   });
@@ -82,43 +94,48 @@ export function reportToMarkdown(report: InterlockedReport): string {
 
   lines.push(`## ${opinion.heading}`, "");
   if (opinion.incomplete_note) lines.push(`*${opinion.incomplete_note}*`, "");
-  lines.push("### Patient summary", "", opinion.patient_summary || NONE, "");
+  // Everything the model wrote sits in a blockquote, so none of it can pass for check output.
+  const list = (values: string[]) => (values.length === 0 ? [NONE] : values.flatMap((v) => quote(`- ${v}`)));
+  lines.push("### Patient summary", "", ...(opinion.patient_summary ? quote(opinion.patient_summary) : [NONE]), "");
   lines.push("### Differential diagnosis", "");
-  if (opinion.differential_diagnosis.length === 0) lines.push(NONE);
-  opinion.differential_diagnosis.forEach((d) => {
-    lines.push(`- **${d.diagnosis}** (${d.likelihood})`);
-    if (d.reasoning) lines.push(`  - Reasoning: ${d.reasoning}`);
-    if (d.supporting_evidence.length) lines.push(`  - Evidence: ${d.supporting_evidence.join("; ")}`);
-  });
+  lines.push(
+    ...list(
+      opinion.differential_diagnosis.map(
+        (d) =>
+          `**${d.diagnosis}** (${d.likelihood})` +
+          (d.reasoning ? `\nReasoning: ${d.reasoning}` : "") +
+          (d.supporting_evidence.length ? `\nEvidence: ${d.supporting_evidence.join("; ")}` : "")
+      )
+    )
+  );
   lines.push("", "### Suggested next steps", "");
   lines.push(
-    ...(opinion.suggested_next_steps.length === 0
-      ? [NONE]
-      : opinion.suggested_next_steps.map(
-          (a) => `- [${a.priority}] ${a.action}${a.rationale ? ` - ${a.rationale}` : ""}`
-        ))
+    ...list(opinion.suggested_next_steps.map((a) => `[${a.priority}] ${a.action}${a.rationale ? ` - ${a.rationale}` : ""}`))
   );
-  lines.push("", "### Guideline recommendations", "", ...bullets(opinion.guideline_recommendations), "");
+  lines.push("", "### Guideline recommendations", "", ...list(opinion.guideline_recommendations), "");
   lines.push("### Medication proposals", "");
   lines.push(
-    ...(opinion.medication_proposals.length === 0
-      ? [NONE]
-      : opinion.medication_proposals.map(
-          (m) =>
-            `- ${m.drug_name} (${m.intent})${m.dose_text ? `, ${m.dose_text}` : ""}${m.rationale ? ` - ${m.rationale}` : ""}`
-        ))
+    ...list(
+      opinion.medication_proposals.map(
+        (m) =>
+          `${m.drug_name} (${m.intent})${m.dose_text ? `, ${m.dose_text}` : ""}${m.rationale ? ` - ${m.rationale}` : ""}`
+      )
+    )
   );
   lines.push("", "### Possible gaps", "");
-  if (opinion.possible_gaps.length === 0) lines.push(NONE);
-  opinion.possible_gaps.forEach((g) => {
-    lines.push(`- **${g.gap_type} (${g.severity})**: ${g.description}`);
-    if (g.patient_data) lines.push(`  - Patient data: ${g.patient_data}`);
-    if (g.suggested_resolution) lines.push(`  - Suggested resolution: ${g.suggested_resolution}`);
-    if (g.quote) lines.push(`  > ${g.quote.guideline_id}: ${g.quote.quoted_text}`);
-  });
+  lines.push(
+    ...list(
+      opinion.possible_gaps.map(
+        (g) =>
+          `**${g.gap_type} (${g.severity})**: ${g.description}` +
+          (g.patient_data ? `\nPatient data: ${g.patient_data}` : "") +
+          (g.suggested_resolution ? `\nSuggested resolution: ${g.suggested_resolution}` : "") +
+          (g.quote ? `\n${g.quote.guideline_id}: ${g.quote.quoted_text}` : "")
+      )
+    )
+  );
   lines.push("", "### Quotes the model claims", "");
-  if (opinion.quotes.length === 0) lines.push(NONE);
-  opinion.quotes.forEach((q) => lines.push(`> ${q.guideline_id}: ${q.quoted_text}`, ""));
+  lines.push(...list(opinion.quotes.map((q) => `${q.guideline_id}: ${q.quoted_text}`)));
   lines.push("");
 
   lines.push("## Sources", "");
