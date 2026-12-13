@@ -91,9 +91,10 @@ src/frontend/src/
     - flagged: `INTERACTION_LISTED`, `ALLERGY_MATCH`, `QUOTE_NOT_IN_ENTRY`
     - not checked: `SOURCE_NOT_INSTALLED`, `SOURCE_ERROR`, `NAME_NOT_RECOGNISED`, `COMPARISON_NOT_RECOGNISED`, `DRUG_NOT_IN_SOURCE`, `PAIR_NOT_COVERED`, `PATIENT_LIST_UNRELIABLE`, `NOTHING_TO_COMPARE`, `NO_ALLERGY_INFORMATION`, `ALLERGEN_UNRESOLVED`, `CLASS_NOT_COVERED`, `ENTRY_NOT_FOUND`, `QUOTE_TOO_SHORT`, `RETRIEVAL_FAILED`, `TURNED_OFF`, `LOCK_FAILED`, `NOT_RUN`, `NO_VALID_RECEIPT`
   - `SourceInfo` (frozen): `id: str`, `version: str`, `licence: str`, `standing: str`, `attribution: Optional[str] = None`
-  - `Receipt` (frozen): `source_id: str`, `source_version: str`, `query: str`, `summary: str`, `digest: str`, `looked_up_at: datetime`
+  - `Receipt` (frozen): `source_id: str`, `source_version: str`, `subject: tuple[str, ...]`, `query: str`, `summary: str`, `digest: str`, `looked_up_at: datetime`. `subject` says what the lookup was about, so the assembler can refuse a receipt attached to the wrong thing: for an interaction or allergy receipt, the subject drug's ingredient keys, sorted; for a quote receipt, the entry id and `digest_of` the normalised quote. A validator rejects an empty `subject`.
+  - `REASON_LOCK: dict[Reason, LockKind]` for the seven clear and flagged reasons: `NO_INTERACTION_LISTED`, `INTERACTION_LISTED` → `INTERACTION`; `NO_ALLERGY_MATCH`, `NO_KNOWN_DRUG_ALLERGIES`, `ALLERGY_MATCH` → `ALLERGY`; `QUOTE_MATCHES`, `QUOTE_NOT_IN_ENTRY` → `QUOTE`.
   - `Finding` (frozen): `other_item_id: Optional[str]`, `subject_name: str`, `other_name: str`, `severity: Optional[str]`, `source_id: str`
-  - `LockResult` (frozen): `lock: LockKind`, `outcome: Outcome`, `reason: Reason`, `text: str`, `findings: list[Finding] = []`, `receipts: list[Receipt] = []`, `compared_item_ids: list[str] = []`, `unchecked_item_ids: list[str] = []`. A validator rejects `REASON_OUTCOME[reason] != outcome`, rejects `CLEAR`/`FLAGGED` with no receipt, and rejects `NOT_CHECKED` with a receipt.
+  - `LockResult` (frozen): `lock: LockKind`, `outcome: Outcome`, `reason: Reason`, `text: str`, `findings: list[Finding] = []`, `receipts: list[Receipt] = []`, `compared_item_ids: list[str] = []`, `unchecked_item_ids: list[str] = []`. A validator rejects `REASON_OUTCOME[reason] != outcome`, rejects `CLEAR`/`FLAGGED` with no receipt, rejects `NOT_CHECKED` with a receipt, and rejects a `CLEAR`/`FLAGGED` result whose `REASON_LOCK[reason]` is not its `lock`.
   - `digest_of(rows: Any) -> str`: sha256 hex of `json.dumps(rows, sort_keys=True, separators=(",", ":"), default=str)`
 - Produces, in `wording.py`:
   - `REASON_TEXT: dict[Reason, str]`, `reason_text(reason: Reason, **params: str) -> str`
@@ -143,6 +144,15 @@ def test_not_checked_factory_refuses_a_clear_reason():
 def test_results_and_receipts_are_frozen():
     with pytest.raises(ValidationError):
         _receipt().summary = "changed"
+
+def test_a_clear_reason_must_belong_to_the_lock():
+    with pytest.raises(ValidationError):
+        LockResult(lock=LockKind.ALLERGY, outcome=Outcome.CLEAR,
+                   reason=Reason.NO_INTERACTION_LISTED, text="x", receipts=[_receipt()])
+
+def test_a_receipt_must_name_its_subject():
+    with pytest.raises(ValidationError):
+        Receipt(**(_receipt().model_dump() | {"subject": ()}))
 
 def test_digest_ignores_key_order_and_is_sha256_hex():
     assert digest_of({"b": 1, "a": 2}) == digest_of({"a": 2, "b": 1})
@@ -577,7 +587,7 @@ Expected: `No module named 'app.interlock.locks'`.
 6. `not list_reliable` → `PATIENT_LIST_UNRELIABLE`. 7. Any other unresolved → `COMPARISON_NOT_RECOGNISED`. 8. Any key unknown to the source → `DRUG_NOT_IN_SOURCE` (`names` = the directory's names for them, joined with `, `). 9. Any pair not covered → `PAIR_NOT_COVERED` (`pair` = `"<subject name> + <other name>"` for the first such pair).
 10. Otherwise CLEAR. `others` in the text is the directory names of the ingredients that were compared, joined with `, `.
 
-A CLEAR or FLAGGED result carries exactly one receipt: `query` names every key pair asked, `summary` is the result text, `digest` is `digest_of` the pairs and rows.
+A CLEAR or FLAGGED result carries exactly one receipt: `subject` is the subject's keys, `query` names every key pair asked, `summary` is the result text, `digest` is `digest_of` the pairs and rows. Allergy receipts, including the patient-note one, carry the subject's keys as `subject` too.
 
 `allergy_lock`, first matching rule wins:
 
@@ -590,7 +600,7 @@ A CLEAR or FLAGGED result carries exactly one receipt: `query` names every key p
 
 `resolve_allergies` drops entries for which `is_no_allergy_placeholder` is true, then for each remaining entry tries, in order: the alias table (then `resolve_class` on the alias target), `directory.resolve`, `directory.resolve_class`. A directory error sets `error=Reason.SOURCE_ERROR`; `directory is None` sets `error=Reason.SOURCE_NOT_INSTALLED`.
 
-`normalise_quote`: map `‘ ’` to `'`, `“ ”` to `"`, `– —` to `-`; collapse all whitespace runs (including ` `) to one space; strip; casefold. Nothing else. `quote_lock`, first matching rule wins: `unavailable` set → that reason, whether or not a corpus was passed; corpus None → `SOURCE_NOT_INSTALLED`; fewer than five whitespace-separated tokens → `QUOTE_TOO_SHORT`; entry missing → `ENTRY_NOT_FOUND`; the normalised quote occurs in the normalised entry text on whole-word boundaries → CLEAR; otherwise FLAGGED. Whole-word boundaries are judged on whitespace-separated tokens: for some occurrence, the part of the entry's token before the match start is empty or consists only of opening characters `( [ " '`, and the part of the entry's token after the match end is empty or consists only of closing characters `. , ; : ! ? ) ] " '`. Punctuation inside a token is not a boundary: a quote may not end at the `7` of `7.5` or at the `can` of `can't`. A plain substring test is not enough either: it would find "indicated in ..." inside "Contraindicated in ...". Both CLEAR and FLAGGED carry one receipt whose digest is of the entry text.
+`normalise_quote`: map `‘ ’` to `'`, `“ ”` to `"`, `– —` to `-`; collapse all whitespace runs (including ` `) to one space; strip; casefold. Nothing else. `quote_lock`, first matching rule wins: `unavailable` set → that reason, whether or not a corpus was passed; corpus None → `SOURCE_NOT_INSTALLED`; fewer than five whitespace-separated tokens → `QUOTE_TOO_SHORT`; entry missing → `ENTRY_NOT_FOUND`; the normalised quote occurs in the normalised entry text on whole-word boundaries → CLEAR; otherwise FLAGGED. Whole-word boundaries are judged on whitespace-separated tokens: for some occurrence, the part of the entry's token before the match start is empty or consists only of opening characters `( [ " '`, and the part of the entry's token after the match end is empty or consists only of closing characters `. , ; : ! ? ) ] " '`. Punctuation inside a token is not a boundary: a quote may not end at the `7` of `7.5` or at the `can` of `can't`. A plain substring test is not enough either: it would find "indicated in ..." inside "Contraindicated in ...". Both CLEAR and FLAGGED carry one receipt whose digest is of the entry text and whose `subject` is `(entry.id, digest_of(normalise_quote(quoted_text)))`.
 
 Each lock body sits inside `try/except Exception` that returns `not_checked(lock, Reason.SOURCE_ERROR)`.
 
@@ -896,7 +906,7 @@ git commit -m "feat: opinion-only model types, per-call metadata, scripted model
 - Produces, in `report.py` (plain Pydantic models; never a `response_model`):
   - `ItemGroup(str, Enum)`: `PROPOSAL="proposal"`, `CURRENT_MEDICATION="current_medication"`, `MENTION="mention"`
   - `ItemStatus(str, Enum)`: `RELEASED="released"`, `HELD="held"`
-  - `ItemChecks`: `item_id: str`, `group: ItemGroup`, `as_written: str`, `intent: Optional[MedicationIntent]`, `normalised_names: list[str]`, `provenance: list[Provenance]`, `results: list[LockResult]`
+  - `ItemChecks`: `item_id: str`, `group: ItemGroup`, `as_written: str`, `intent: Optional[MedicationIntent]`, `keys: list[str]` (the resolved ingredient keys, sorted; empty when unresolved), `normalised_names: list[str]`, `provenance: list[Provenance]`, `results: list[LockResult]`
   - `QuoteCheck`: `quote_id: str`, `origin: Literal["synthesis", "gap"]`, `cited_id_as_written: str`, `entry_title: Optional[str]`, `quoted_text: Optional[str]`, `check: LockResult`
   - `CheckOutcome`: `items: list[ItemChecks]`, `quotes: list[QuoteCheck]`, `allergies_as_written: list[str]`, `no_known_allergies_phrase: Optional[str]`, `scan_vocabulary_size: int`, `scan_ignores: list[str]`
   - `CheckedItem`: the fields of `ItemChecks` with `results` renamed `checks`, plus `status: ItemStatus`
@@ -1030,6 +1040,26 @@ def test_every_section_is_present_when_there_is_nothing_to_show(sources):
 async def test_held_items_list_flagged_before_not_checked(sources): ...
     # proposals: nembrocin (not recognised), quellimab (flagged) -> held order is quellimab, nembrocin
 
+async def test_a_proposal_missing_from_the_outcome_is_held_not_dropped(sources): ...
+    # the opinion proposes brantol and quellimab; the outcome was built for brantol only
+    # -> quellimab is in report.checks.held with both checks NOT_RUN; brantol is still released
+
+async def test_two_spellings_of_one_proposed_drug_keep_two_lines(sources): ...     # in test_checks.py
+    # proposals Zorvex and zorvane -> two PROPOSAL items; neither is compared with the other
+
+async def test_a_proposal_with_no_drug_name_is_held(sources): ...
+    # a proposal whose drug_name is "  " -> one held item, both checks NOT_RUN; nothing is released under it
+
+async def test_a_result_relabelled_as_another_lock_is_refused(sources): ...
+    # note "On zorvane. Allergic to tessaline.", proposal tessaline. Replace its allergy result with a CLEAR
+    # interaction result copied with lock=ALLERGY -> tessaline is HELD, its allergy check is NO_VALID_RECEIPT
+
+async def test_clear_results_copied_from_another_item_are_refused(sources): ...
+    # brantol's two CLEAR results copied onto quellimab's item -> quellimab is HELD, both checks NO_VALID_RECEIPT
+
+async def test_a_quote_shown_as_verified_must_be_the_quote_that_was_checked(sources): ...
+    # a CLEAR QuoteCheck whose quoted_text is edited afterwards -> NO_VALID_RECEIPT and quoted_text None
+
 def test_unmatched_quote_text_never_leaves_the_opinion_section(sources): ...
     # QuoteCheck for a FLAGGED quote has quoted_text None; for a CLEAR quote it has the text
 
@@ -1053,7 +1083,7 @@ Expected: `No module named 'app.models.report'`.
 1. Current names: `extracted_medications` (provenance `MODEL_EXTRACTED`) then `scanner.names_in(patient_text)` (`TEXT_SCAN`). Proposal names: proposals whose intent is not `STOP` (`PROPOSAL`). Mention names: `scanner.names_in(model_text)` (`MODEL_TEXT`).
 2. If `drug_check_enabled` is false: make one item per distinct name without calling the directory, and give each both locks as `TURNED_OFF`. Skip to step 6.
 3. Resolve each distinct name once with `resolve_drug`, each call under `asyncio.wait_for(..., settings.source_timeout_seconds)`; a timeout or exception gives `unresolved_reason=SOURCE_ERROR`.
-4. Merge within a group: entries with equal resolved keys become one item with both provenances and the first `as_written`; unresolved entries merge on the casefolded name. Drop a mention whose keys equal those of a current or proposal item. Ids: `c1…` current, `p1…` proposals, `m1…` mentions.
+4. Merge within a group. Current medications and mentions: entries with equal resolved keys become one item with both provenances and the first `as_written`; unresolved entries merge on the casefolded name. Proposals merge on the casefolded name only, never on keys, so every proposal the model wrote keeps its own line and the assembler can match each one by name. Drop a mention whose keys equal those of a current or proposal item. Ids: `c1…` current, `p1…` proposals, `m1…` mentions.
 5. Build the allergy record once: `extracted_allergies` plus `allergy_context_names(patient_text, scanner)`, phrase from `states_no_known_allergies(patient_text)`, `reliable=list_reliable`. For every item run `interaction_lock` (others = every other item) and `allergy_lock`. Wrap each call: an exception or timeout gives `not_checked(lock, Reason.LOCK_FAILED)`.
 6. Quotes, ids `q1…`: `unavailable` is `TURNED_OFF` when `guidelines_enabled` is false, else `RETRIEVAL_FAILED` when `retrieval_ok` is false, else None. `entry_title` comes from the corpus. `quoted_text` is set only when the result is CLEAR.
 7. `scan_vocabulary_size` and `scan_ignores` are `sources.scanner.vocabulary_size` and `sources.scanner.ignored`. `allergies_as_written` is the allergen entries as written, after placeholders are dropped.
@@ -1064,8 +1094,14 @@ The scan does not judge whether the note says a drug is taken, stopped or only a
 
 `assemble_report`:
 
-- A receipt is valid when its `source_id` is among `sources`, its digest matches `[0-9a-f]{64}` and `looked_up_at >= run_started`. A CLEAR or FLAGGED result with an invalid receipt is replaced by `not_checked(lock, Reason.NO_VALID_RECEIPT)`.
+- The assembler trusts no result it is handed. A CLEAR or FLAGGED result is accepted only when all of these hold; otherwise it is replaced by `not_checked(lock, Reason.NO_VALID_RECEIPT)`:
+  - it passes `LockResult`'s own validation again (re-validate it from its dumped form, because a copied or edited result skips the validators), which includes the reason belonging to the lock;
+  - every receipt's `source_id` is among `sources`, its digest matches `[0-9a-f]{64}` and `looked_up_at >= run_started`;
+  - for an item: the result's lock is `INTERACTION` or `ALLERGY`, the item has at least one key, and every receipt's `subject` equals the item's sorted keys (a result copied from another item is refused);
+  - for a quote: the lock is `QUOTE`, and when the check is CLEAR the receipt's `subject[1]` equals `digest_of(normalise_quote(quoted_text))` (the text shown as verified is the text that was checked). If that fails, `quoted_text` becomes None.
+- An item result whose lock is neither `INTERACTION` nor `ALLERGY` is ignored.
 - For each item, each of `INTERACTION` and `ALLERGY` must have a result; a missing one is `not_checked(lock, Reason.NOT_RUN)`. Status is `RELEASED` only when every result is CLEAR.
+- The assembler starts from the opinion's proposals, not from the outcome's items: every proposal in the opinion whose intent is not `STOP` must end up in `held` or `released`. One with no `PROPOSAL` item of the same casefolded name in the outcome becomes a held item (`as_written` = its `drug_name`, its intent, no normalised names, provenance `[PROPOSAL]`) with both locks `not_checked(lock, Reason.NOT_RUN)`. A proposed drug must never appear only in the opinion.
 - `outcome is None`: one held item per non-stop proposal and one per `fallback_current` name, each with both locks `not_checked(lock, failure or Reason.LOCK_FAILED)`; one `QuoteCheck` per quote in the opinion (including gap quotes) with the same reason.
 - `held` and `released` hold proposals only; held is ordered flagged first, then not checked, otherwise in input order. Current medications and mentions go to their own lists with their own status.
 - `pipeline` notes use `STEP_NOTE` only (`"timed_out"` when `step.timed_out`). `step.error` is never copied.
