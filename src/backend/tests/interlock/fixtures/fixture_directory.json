@@ -1,0 +1,12 @@
+{
+  "info": {"id": "fixture-directory", "version": "1", "licence": "invented for tests",
+           "standing": "test fixture: invented drugs, not reference data", "attribution": null},
+  "ingredients": {"k1": "zorvane", "k2": "quellimab", "k3": "brantol", "k4": "mivarex",
+                  "k5": "tessaline", "k6": "oduvir", "k7": "halcetin", "k8": "prunavir",
+                  "k9": "calder sodium"},
+  "names": {"zorvex": ["k1"], "duobrant": ["k3", "k4"]},
+  "class_names": {"vantamides": [{"id": "c1", "name": "Vantamides"}]},
+  "class_data": {"k1": [], "k3": [], "k9": [],
+                 "k4": [{"id": "c1", "name": "Vantamides"}],
+                 "k5": [{"id": "c1", "name": "Vantamides"}]}
+}

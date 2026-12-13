@@ -1,0 +1,13 @@
+{
+  "info": {"id": "fixture-interactions", "version": "1", "licence": "invented for tests",
+           "standing": "test fixture: invented drugs, not reference data", "attribution": null},
+  "drugs": {"k1": {"name": "zorvane", "home": true}, "k2": {"name": "quellimab", "home": false},
+            "k3": {"name": "brantol", "home": true}, "k4": {"name": "mivarex", "home": false},
+            "k5": {"name": "tessaline", "home": false}, "k7": {"name": "halcetin", "home": false},
+            "k8": {"name": "prunavir", "home": false}, "k9": {"name": "calder sodium", "home": true}},
+  "rows": [
+    {"a": "k1", "b": "k2", "a_name": "zorvane", "b_name": "quellimab", "level": "Major"},
+    {"a": "k4", "b": "k5", "a_name": "mivarex", "b_name": "tessaline", "level": "Moderate"},
+    {"a": "k1", "b": "k9", "a_name": "zorvane", "b_name": "calder sodium", "level": "Unknown"}
+  ]
+}
