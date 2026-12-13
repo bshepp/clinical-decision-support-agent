@@ -207,6 +207,7 @@ class GuidelineExcerpt(BaseModel):
     excerpt: str = Field(..., description="Relevant excerpt text")
     source: str = Field(..., description="Publication or organization")
     url: Optional[str] = None
+    guideline_id: Optional[str] = None
     relevance_score: Optional[float] = None
 
 

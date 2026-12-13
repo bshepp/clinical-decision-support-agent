@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     pubmed_api_key: str = ""  # Optional, increases rate limits
     hf_token: str = ""  # HuggingFace token for dataset downloads
 
+    # Key-interlock sources
+    sources_dir: str = "./data/sources"
+    sources_offline: bool = False
+    demo_mode: bool = False
+
     # RAG
     chroma_persist_dir: str = "./data/chroma"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"

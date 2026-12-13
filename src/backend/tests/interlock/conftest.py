@@ -69,3 +69,16 @@ class FaultySource:
         def _raise(*args: Any, **kwargs: Any):
             raise error
         return _raise
+
+
+@pytest.fixture
+def corpus() -> StubCorpus:
+    return StubCorpus()
+
+
+@pytest.fixture
+def sources(directory, interactions, corpus):
+    from app.interlock.scan import DrugNameScanner
+    from app.sources.registry import SourceSet
+    scanner = DrugNameScanner(list(directory.known_names()) + list(interactions.names()))
+    return SourceSet(directory=directory, interactions=interactions, corpus=corpus, scanner=scanner)

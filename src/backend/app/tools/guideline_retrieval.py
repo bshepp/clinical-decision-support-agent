@@ -24,6 +24,28 @@ logger = logging.getLogger(__name__)
 GUIDELINES_DATA_PATH = Path(__file__).parent.parent / "data" / "clinical_guidelines.json"
 
 
+def excerpts_from_query_result(results: dict) -> List[GuidelineExcerpt]:
+    """Turn a Chroma query result into excerpts, each carrying its guideline id."""
+    excerpts: List[GuidelineExcerpt] = []
+    if results and results.get("documents") and results["documents"][0]:
+        for doc, meta, distance in zip(
+            results["documents"][0],
+            results["metadatas"][0],
+            results["distances"][0],
+        ):
+            excerpts.append(
+                GuidelineExcerpt(
+                    title=meta.get("title", "Clinical Guideline"),
+                    excerpt=doc,
+                    source=meta.get("source", "Unknown"),
+                    url=meta.get("url"),
+                    guideline_id=meta.get("guideline_id"),
+                    relevance_score=round(1 - distance, 4),  # Convert distance to similarity
+                )
+            )
+    return excerpts
+
+
 class GuidelineRetrievalTool:
     """RAG-based clinical guideline retrieval."""
 
@@ -79,22 +101,7 @@ class GuidelineRetrievalTool:
             include=["documents", "metadatas", "distances"],
         )
 
-        excerpts = []
-        if results and results["documents"] and results["documents"][0]:
-            for doc, meta, distance in zip(
-                results["documents"][0],
-                results["metadatas"][0],
-                results["distances"][0],
-            ):
-                excerpts.append(
-                    GuidelineExcerpt(
-                        title=meta.get("title", "Clinical Guideline"),
-                        excerpt=doc,
-                        source=meta.get("source", "Unknown"),
-                        url=meta.get("url"),
-                        relevance_score=round(1 - distance, 4),  # Convert distance to similarity
-                    )
-                )
+        excerpts = excerpts_from_query_result(results)
 
         return GuidelineRetrievalResult(query=query, excerpts=excerpts)
 
