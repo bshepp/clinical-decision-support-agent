@@ -8,6 +8,10 @@ Provides:
 """
 from __future__ import annotations
 
+from app.switched_off import SWITCHED_OFF
+
+raise RuntimeError(SWITCHED_OFF)
+
 import asyncio
 import uuid
 from typing import Any, Dict

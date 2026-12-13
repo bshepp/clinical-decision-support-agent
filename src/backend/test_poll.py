@@ -15,8 +15,10 @@ async def main():
     
     report = d.get("report")
     if report:
-        print("\n=== REPORT (truncated) ===")
-        print(json.dumps(report, indent=2, default=str)[:3000])
+        print("\n=== CHECKS (truncated) ===")
+        print(json.dumps(report["checks"], indent=2, default=str)[:1500])
+        print("\n=== MODEL OPINION (truncated) ===")
+        print(json.dumps(report["opinion"], indent=2, default=str)[:1500])
     else:
         print("\nNo report yet.")
 

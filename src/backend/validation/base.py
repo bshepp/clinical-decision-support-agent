@@ -28,13 +28,18 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.agent.orchestrator import Orchestrator
+from app.interlock.types import Outcome
+from app.models.report import InterlockedReport
 from app.models.schemas import (
     CaseSubmission,
+    ClinicalConflict,
     ClinicalReasoningResult,
-    AgentState,
     AgentStepStatus,
+    RecommendedAction,
+    Severity,
 )
-from tracks.shared.legacy_report import CDSReport
+from app.models.state import AgentState
+from tracks.shared.legacy_report import CDSReport, DrugInteraction
 
 
 # ──────────────────────────────────────────────
@@ -83,6 +88,71 @@ class ValidationSummary:
 
 
 # ──────────────────────────────────────────────
+# Adapter: interlocked report -> the legacy shape the scorers read
+# ──────────────────────────────────────────────
+
+_LEGACY_SEVERITY = {"Major": Severity.HIGH, "Moderate": Severity.MODERATE, "Minor": Severity.LOW}
+
+
+def to_legacy_report(report: InterlockedReport) -> CDSReport:
+    """Map the interlocked report onto the old CDSReport so the scorers keep reading
+    the fields they always read. Validation only: nothing here is shown to a clinician."""
+    opinion = report.opinion
+
+    next_steps = list(opinion.suggested_next_steps)
+    for proposal in opinion.medication_proposals:
+        action = f"{proposal.intent.value.capitalize()} {proposal.drug_name}"
+        if proposal.dose_text:
+            action += f" {proposal.dose_text}"
+        next_steps.append(RecommendedAction(
+            action=action, priority=Severity.MODERATE, rationale=proposal.rationale))
+
+    checks = report.checks
+    warnings: list[DrugInteraction] = []
+    seen_pairs: set[frozenset[str]] = set()
+    for item in checks.held + checks.released + checks.current_medications + checks.mentions:
+        for check in item.checks:
+            for finding in check.findings:
+                pair = frozenset((finding.subject_name.casefold(), finding.other_name.casefold()))
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                warnings.append(DrugInteraction(
+                    drug_a=finding.subject_name, drug_b=finding.other_name,
+                    severity=_LEGACY_SEVERITY.get(finding.severity or "", Severity.MODERATE),
+                    description=check.text, source=finding.source_id))
+
+    conflicts = [
+        ClinicalConflict(
+            conflict_type=gap.gap_type, severity=gap.severity,
+            guideline_source=gap.quote.guideline_id if gap.quote else "",
+            guideline_text=gap.quote.quoted_text if gap.quote else "",
+            patient_data=gap.patient_data, description=gap.description,
+            suggested_resolution=gap.suggested_resolution)
+        for gap in opinion.possible_gaps
+    ]
+
+    caveats = [f"{item.as_written}: {check.text}"
+               for item in checks.held for check in item.checks
+               if check.outcome is not Outcome.CLEAR]
+    caveats.append("Not checked by this system: " + ", ".join(checks.not_checked_by_this_system))
+    if opinion.incomplete_note:
+        caveats.append(opinion.incomplete_note)
+
+    return CDSReport(
+        patient_summary=opinion.patient_summary,
+        differential_diagnosis=list(opinion.differential_diagnosis),
+        drug_interaction_warnings=warnings,
+        guideline_recommendations=list(opinion.guideline_recommendations),
+        suggested_next_steps=next_steps,
+        caveats=caveats,
+        conflicts=conflicts,
+        sources_cited=[q.entry_title or q.cited_id_as_written for q in report.quotes],
+        generated_at=report.generated_at,
+    )
+
+
+# ──────────────────────────────────────────────
 # Pipeline runner
 # ──────────────────────────────────────────────
 
@@ -105,7 +175,7 @@ async def run_cds_pipeline(
     )
     orchestrator = Orchestrator()
 
-    async def _run_pipeline() -> Optional[CDSReport]:
+    async def _run_pipeline() -> Optional[InterlockedReport]:
         async for _step_update in orchestrator.run(case):
             pass  # consume all step updates
         return orchestrator.get_result()
@@ -124,7 +194,7 @@ async def run_cds_pipeline(
                 return orchestrator.state, None, "; ".join(error_msgs)
             return orchestrator.state, None, "Pipeline completed but produced no report"
 
-        return orchestrator.state, report, None
+        return orchestrator.state, to_legacy_report(report), None
     except asyncio.TimeoutError:
         return orchestrator.state, None, f"Pipeline timed out after {timeout_sec}s"
     except Exception as e:

@@ -8,7 +8,7 @@ from app.models.schemas import (
 )
 from app.services.scripted import ScriptedMedGemma
 from app.tools.conflict_detection import GapDetectionTool
-from app.tools.synthesis import OpinionSynthesisTool
+from app.tools.synthesis import OpinionSynthesisTool, format_guidelines_for_model
 
 LONG = "Sentence one. " * 60  # 840 characters
 
@@ -34,10 +34,30 @@ async def test_synthesis_prompt_shows_ids_full_text_and_the_code_rendered_checks
     system_and_prompt = m.prompts[0][1]
     assert LONG in system_and_prompt and "[id: cardio-001]" in system_and_prompt
     assert "brantol: NOT CHECKED - x" in system_and_prompt
-    for banned in ["Caveats", "Sources —", "Drug Interaction Warnings", "FINAL DECISION MAKER", "Cite sources"]:
-        assert banned not in system_and_prompt
     assert "word for word" in system_and_prompt
     assert m.response_models == [SynthesisOpinion]
+    assert "The SOURCE CHECKS section was produced by code" in system_and_prompt
+
+
+BANNED = ["caveats", "sources —", "drug interaction warnings", "final decision maker", "cite sources", "warning"]
+
+
+async def test_no_prompt_asks_the_model_for_a_status_or_a_warning():
+    synthesis = ScriptedMedGemma({"SynthesisOpinion": '{"patient_summary": "x"}'})
+    await OpinionSynthesisTool(synthesis).run(_profile(), _reasoning(), "x", _one_excerpt(), None)
+    gaps = ScriptedMedGemma({"GapDetectionResult": '{"gaps": []}'})
+    await GapDetectionTool(gaps).run(_profile(), _reasoning(), "x", _one_excerpt())
+    for model in (synthesis, gaps):
+        text = model.prompts[0][1].lower()
+        for banned in BANNED:
+            assert banned not in text, (model.prompts[0][0], banned)
+
+
+async def test_guideline_entries_are_separated_by_a_blank_line():
+    g = GuidelineRetrievalResult(query="q", excerpts=[
+        GuidelineExcerpt(title="T1", excerpt="First text.", source="S", guideline_id="a"),
+        GuidelineExcerpt(title="T2", excerpt="Second text.", source="S", guideline_id="b")])
+    assert format_guidelines_for_model(g) == "[id: a] T1\nFirst text.\n\n[id: b] T2\nSecond text."
 
 
 async def test_gap_prompt_gets_the_checks_text_and_uses_the_gap_model():

@@ -163,9 +163,9 @@ async def run_case_arbitrated(
         final_report = await synth.run(
             patient_profile=profile,
             clinical_reasoning=consensus,
-            drug_interactions=state.drug_interactions,
+            drug_interactions=None,
             guideline_retrieval=state.guideline_retrieval,
-            conflict_detection=state.conflict_detection,
+            conflict_detection=None,
         )
     except Exception as e:
         logger.warning(f"Re-synthesis failed: {e}")

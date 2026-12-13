@@ -647,17 +647,18 @@ async def run_case(client: httpx.AsyncClient, case: dict, verbose: bool = True) 
             # Print condensed report
             if verbose:
                 print(f"\n  --- Report Summary ---")
-                print(f"  Patient: {report.get('patient_summary', 'N/A')[:200]}")
-                dx = report.get("differential_diagnosis", [])
+                opinion = report.get("opinion", {})
+                print(f"  Patient: {opinion.get('patient_summary', 'N/A')[:200]}")
+                dx = opinion.get("differential_diagnosis", [])
                 if dx:
                     print(f"  Top diagnosis: {dx[0].get('diagnosis', 'N/A')} ({dx[0].get('likelihood', 'N/A')})")
-                warnings = report.get("drug_interaction_warnings", [])
-                if warnings:
-                    print(f"  Drug warnings: {len(warnings)}")
-                recs = report.get("guideline_recommendations", [])
+                held = report.get("checks", {}).get("held", [])
+                if held:
+                    print(f"  Proposals held by the checks: {len(held)}")
+                recs = opinion.get("guideline_recommendations", [])
                 if recs:
                     print(f"  Guideline recs: {len(recs)}")
-                steps_rec = report.get("suggested_next_steps", [])
+                steps_rec = opinion.get("suggested_next_steps", [])
                 if steps_rec:
                     print(f"  Next steps: {len(steps_rec)}")
         else:

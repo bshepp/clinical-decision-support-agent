@@ -2,20 +2,26 @@
 Drug-interaction (DDI) accuracy + safety-regression eval.
 
 Runs a small labeled set of known interacting pairs and safe negative controls
-through DrugInteractionTool and scores precision/recall/F1 — and, critically,
+through the interaction lock (via LockDDITool) and scores precision/recall/F1 — and, critically,
 counts SILENT false-negatives: truly-interacting pairs that come back with no
 interaction while the database claims to be available. That is the exact failure
 mode of the retired-RxNav bug, so this eval would have caught it.
 
-The scoring functions are pure and unit-tested offline; run_ddi_eval() makes live
-calls (RxNorm/OpenFDA) and is intended to be run by an operator.
+The scoring functions are pure and unit-tested offline; run_ddi_eval() looks pairs
+up in the installed sources (live RxNav calls unless run offline) and is intended
+to be run by an operator.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from tracks.shared.legacy_report import DrugInteractionResult
+from app.interlock.locks import interaction_lock, resolve_drug
+from app.interlock.types import Outcome
+from app.models.schemas import Medication, Severity
+from app.sources.registry import SourceSet, load_sources
+from tracks.shared.legacy_report import DrugInteraction, DrugInteractionResult
 from validation.eval_metrics import precision_recall_f1
 
 
@@ -105,15 +111,45 @@ def summarize(classifications: List[str]) -> Dict[str, float]:
     return out
 
 
+_SEVERITY_ORDER = {"Major": 3, "Moderate": 2, "Minor": 1}
+_SEVERITY = {"Major": Severity.HIGH, "Moderate": Severity.MODERATE, "Minor": Severity.LOW}
+
+
+class LockDDITool:
+    """Gives the interaction lock the same `run(meds)` shape the old tool had, so the
+    scoring functions above need no change. FLAGGED becomes one interaction, CLEAR an
+    empty result from an available database, NOT_CHECKED an unavailable database."""
+
+    def __init__(self, sources: Optional[SourceSet] = None) -> None:
+        self.sources = sources if sources is not None else load_sources()
+
+    async def run(self, meds: List[Medication]) -> DrugInteractionResult:
+        names = [m.name for m in meds]
+        directory = self.sources.directory
+        checked = [await resolve_drug(f"m{n}", name, directory) for n, name in enumerate(names)]
+        result = interaction_lock(
+            checked[0], checked[1:], self.sources.interactions,
+            list_reliable=True, enabled=True, now=datetime.now(timezone.utc))
+        if result.outcome is Outcome.FLAGGED:
+            finding = max(result.findings, key=lambda f: _SEVERITY_ORDER.get(f.severity or "", 0))
+            return DrugInteractionResult(
+                interactions_found=[DrugInteraction(
+                    drug_a=names[0], drug_b=names[1] if len(names) > 1 else "",
+                    severity=_SEVERITY.get(finding.severity or "", Severity.MODERATE),
+                    description=result.text, source=finding.source_id)],
+                medications_checked=names)
+        if result.outcome is Outcome.CLEAR:
+            return DrugInteractionResult(medications_checked=names)
+        return DrugInteractionResult(
+            medications_checked=names, warnings=[result.text], interaction_db_available=False)
+
+
 async def run_ddi_eval(tool=None, dataset: Optional[List[DDICase]] = None) -> Dict:
-    """Live eval: run each labeled pair through DrugInteractionTool and score.
+    """Live eval: run each labeled pair through the interaction lock and score.
 
-    NOTE: makes live RxNorm/OpenFDA calls. Run by an operator, not in CI.
+    NOTE: name resolution may make live RxNav calls. Run by an operator, not in CI.
     """
-    from app.models.schemas import Medication
-    from app.tools.drug_interactions import DrugInteractionTool
-
-    tool = tool or DrugInteractionTool()
+    tool = tool or LockDDITool()
     dataset = dataset or build_dataset()
 
     classifications: List[str] = []

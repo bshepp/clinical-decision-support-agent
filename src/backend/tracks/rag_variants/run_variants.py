@@ -41,6 +41,7 @@ from validation.base import (
     diagnosis_in_differential,
     save_results,
     print_summary,
+    to_legacy_report,
 )
 
 logger = logging.getLogger(__name__)
@@ -123,7 +124,8 @@ async def _run_single_case(
     try:
         async for _step in orchestrator.run(submission):
             pass
-        report = orchestrator.get_result()
+        interlocked = orchestrator.get_result()
+        report = to_legacy_report(interlocked) if interlocked is not None else None
         if report is None and orchestrator.state:
             failed = [
                 s for s in orchestrator.state.steps if s.status == AgentStepStatus.FAILED

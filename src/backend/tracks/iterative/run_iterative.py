@@ -103,9 +103,9 @@ async def run_case_iterative(
         refined_report = await synth.run(
             patient_profile=state.patient_profile,
             clinical_reasoning=refined_reasoning,
-            drug_interactions=state.drug_interactions,
+            drug_interactions=None,
             guideline_retrieval=state.guideline_retrieval,
-            conflict_detection=state.conflict_detection,
+            conflict_detection=None,
         )
     except Exception as e:
         refined_report = report  # Fall back to baseline report

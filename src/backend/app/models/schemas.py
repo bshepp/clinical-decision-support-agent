@@ -7,7 +7,6 @@ Every tool consumes and produces typed models — no loose dicts or unstructured
 """
 from __future__ import annotations
 
-from datetime import date, datetime
 from enum import Enum
 from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator
@@ -168,7 +167,7 @@ class MedicationIntent(str, Enum):
 class MedicationProposal(BaseModel):
     """A drug the model suggests acting on. Opinion only: no status or source fields."""
     drug_name: str
-    intent: MedicationIntent
+    intent: MedicationIntent = MedicationIntent.START
     dose_text: Optional[str] = None
     rationale: str = ""
 
@@ -194,34 +193,6 @@ class ClinicalReasoningResult(BaseModel):
     reasoning_chain: str = Field("", description="Full chain-of-thought reasoning")
     medication_proposals: List[MedicationProposal] = Field(
         default_factory=list, description="Drugs suggested to start, continue, change or stop"
-    )
-
-
-# ──────────────────────────────────────────────
-# Drug Interaction Models
-# ──────────────────────────────────────────────
-
-class DrugInteraction(BaseModel):
-    drug_a: str
-    drug_b: str
-    severity: Severity
-    description: str
-    clinical_significance: Optional[str] = None
-    source: str = Field("OpenFDA", description="Data source")
-
-
-class DrugInteractionResult(BaseModel):
-    """Output of the Drug Interaction Checker tool."""
-    interactions_found: List[DrugInteraction] = Field(default_factory=list)
-    medications_checked: List[str] = Field(default_factory=list)
-    warnings: List[str] = Field(default_factory=list)
-    interaction_db_available: bool = Field(
-        True,
-        description=(
-            "False when the automated interaction database (RxNorm/NLM) could not be "
-            "reached, so an empty interactions_found list must NOT be read as 'no "
-            "interactions' — manual verification is required."
-        ),
     )
 
 
@@ -324,34 +295,6 @@ class SynthesisOpinion(BaseModel):
 
 
 # ──────────────────────────────────────────────
-# Final CDS Report
-# ──────────────────────────────────────────────
-
-class CDSReport(BaseModel):
-    """
-    The final Clinical Decision Support report — synthesized by MedGemma
-    from all tool outputs. This is what the clinician sees.
-    """
-    patient_summary: str = Field(..., description="Concise patient summary")
-    differential_diagnosis: List[DiagnosisCandidate] = Field(default_factory=list)
-    drug_interaction_warnings: List[DrugInteraction] = Field(default_factory=list)
-    guideline_recommendations: List[str] = Field(
-        default_factory=list, description="Guideline-concordant recommendations"
-    )
-    suggested_next_steps: List[RecommendedAction] = Field(default_factory=list)
-    caveats: List[str] = Field(
-        default_factory=list,
-        description="Limitations, uncertainties, and disclaimers"
-    )
-    conflicts: List[ClinicalConflict] = Field(
-        default_factory=list,
-        description="Detected conflicts between guidelines and patient care"
-    )
-    sources_cited: List[str] = Field(default_factory=list)
-    generated_at: datetime = Field(default_factory=datetime.utcnow)
-
-
-# ──────────────────────────────────────────────
 # Agent Orchestration Models
 # ──────────────────────────────────────────────
 
@@ -366,21 +309,6 @@ class AgentStep(BaseModel):
     duration_ms: Optional[int] = None
     error: Optional[str] = None
     timed_out: bool = False
-
-
-class AgentState(BaseModel):
-    """Full state of the agent pipeline for a given case."""
-    case_id: str
-    steps: List[AgentStep] = Field(default_factory=list)
-    patient_profile: Optional[PatientProfile] = None
-    clinical_reasoning: Optional[ClinicalReasoningResult] = None
-    drug_interactions: Optional[DrugInteractionResult] = None
-    guideline_retrieval: Optional[GuidelineRetrievalResult] = None
-    conflict_detection: Optional[ConflictDetectionResult] = None
-    final_report: Optional[CDSReport] = None
-    started_at: Optional[datetime] = None
-    completed_at: Optional[datetime] = None
-    patient_list_reliable: bool = True
 
 
 # ──────────────────────────────────────────────
@@ -405,8 +333,9 @@ class CaseResponse(BaseModel):
     message: str
 
 
-class CaseResult(BaseModel):
-    """API response with the full case result."""
-    case_id: str
-    state: AgentState
-    report: Optional[CDSReport] = None
+def __getattr__(name: str):
+    # AgentState and CaseResult hold the interlocked report, which imports this module.
+    if name in ("AgentState", "CaseResult"):
+        from app.models import state
+        return getattr(state, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

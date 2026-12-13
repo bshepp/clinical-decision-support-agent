@@ -315,7 +315,7 @@ async def validate_mtsamples(
             ) else 0.0
 
             # Conflict detection worked (if applicable)
-            if state and state.conflict_detection:
+            if state and state.gap_detection:
                 scores["conflict_detection_ran"] = 1.0
             else:
                 scores["conflict_detection_ran"] = 0.0

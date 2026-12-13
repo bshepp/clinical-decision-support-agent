@@ -53,7 +53,7 @@ async def main():
             print(f"  {s['step_id']:12s} {s['status']:10s} ({dur}ms) {err[:100] if err else 'OK'}")
 
         # --- Assertions ---
-        # Verify all 6 pipeline steps are present
+        # Verify all 7 pipeline steps are present
         step_ids = [s["step_id"] for s in steps]
         expected_steps = [
             "parse",
@@ -62,8 +62,9 @@ async def main():
             "guidelines",
             "conflicts",
             "synthesize",
+            "final_checks",
         ]
-        assert len(steps) == 6, f"Expected 6 steps, got {len(steps)}: {step_ids}"
+        assert len(steps) == 7, f"Expected 7 steps, got {len(steps)}: {step_ids}"
         for exp in expected_steps:
             assert exp in step_ids, f"Missing expected step: {exp}"
 
@@ -72,13 +73,15 @@ async def main():
         assert not failed, f"Steps failed: {failed}"
 
         completed = [s["step_id"] for s in steps if s["status"] == "completed"]
-        print(f"\n✓ All {len(completed)}/6 pipeline steps completed successfully.")
+        print(f"\n✓ All {len(completed)}/7 pipeline steps completed successfully.")
 
         # Print report
         report = result.get("report")
         if report:
-            print("\n=== CDS Report ===")
-            print(json.dumps(report, indent=2, default=str)[:4000])
+            print("\n=== Checks (decided by lookups) ===")
+            print(json.dumps(report["checks"], indent=2, default=str)[:2000])
+            print("\n=== Model opinion (not verified) ===")
+            print(json.dumps(report["opinion"], indent=2, default=str)[:2000])
         else:
             print("\nNo report generated.")
 

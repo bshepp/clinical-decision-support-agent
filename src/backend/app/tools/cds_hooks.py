@@ -30,6 +30,10 @@ Cards generated:
 """
 from __future__ import annotations
 
+from app.switched_off import SWITCHED_OFF
+
+raise RuntimeError(SWITCHED_OFF)
+
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional

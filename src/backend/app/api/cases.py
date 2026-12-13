@@ -11,14 +11,11 @@ from typing import Dict
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.agent.orchestrator import Orchestrator
+from app.api import runtime
 from app.api.deps import require_admin
 from app.config import settings
-from app.models.schemas import (
-    AgentState,
-    CaseResponse,
-    CaseResult,
-    CaseSubmission,
-)
+from app.models.schemas import CaseResponse, CaseSubmission
+from app.models.state import CaseResult
 
 router = APIRouter()
 
@@ -48,7 +45,7 @@ async def submit_case(case: CaseSubmission):
     The agent pipeline runs asynchronously. Use the WebSocket endpoint
     or poll /api/cases/{case_id} for real-time updates.
     """
-    orchestrator = Orchestrator()
+    orchestrator = runtime.build_orchestrator(case)
 
     # Full UUID — an unguessable capability token. Retrieval via GET /api/cases/{id}
     # requires possession of this id (the enumerable list endpoint is admin-gated),

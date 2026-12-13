@@ -15,9 +15,8 @@ import logging
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.agent.orchestrator import Orchestrator
+from app.api import runtime
 from app.models.schemas import CaseSubmission
-from app.services.medgemma import MedGemmaService
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -52,39 +51,38 @@ async def agent_websocket(websocket: WebSocket):
             "message": "Case received. Checking model readiness...",
         })
 
+        orchestrator = runtime.build_orchestrator(case)
+
         # ── Readiness gate: wait for MedGemma to be warm ──
-        medgemma = MedGemmaService()
+        if runtime.needs_warmup(case):
+            async def _send_warming(elapsed: float, message: str):
+                """Stream warm-up progress to client."""
+                try:
+                    await websocket.send_json({
+                        "type": "warming_up",
+                        "message": message,
+                        "elapsed_seconds": int(elapsed),
+                    })
+                except Exception:
+                    pass  # client may have disconnected
 
-        async def _send_warming(elapsed: float, message: str):
-            """Stream warm-up progress to client."""
-            try:
+            ready = await orchestrator.model.wait_until_ready(on_waiting=_send_warming)
+            if not ready:
                 await websocket.send_json({
-                    "type": "warming_up",
-                    "message": message,
-                    "elapsed_seconds": int(elapsed),
+                    "type": "error",
+                    "message": (
+                        "MedGemma model did not become ready within the timeout. "
+                        "The endpoint may be starting up — please try again in a minute."
+                    ),
                 })
-            except Exception:
-                pass  # client may have disconnected
+                return
 
-        ready = await medgemma.wait_until_ready(on_waiting=_send_warming)
-        if not ready:
             await websocket.send_json({
-                "type": "error",
-                "message": (
-                    "MedGemma model did not become ready within the timeout. "
-                    "The endpoint may be starting up — please try again in a minute."
-                ),
+                "type": "model_ready",
+                "message": "MedGemma is ready. Starting agent pipeline...",
             })
-            return
-
-        await websocket.send_json({
-            "type": "model_ready",
-            "message": "MedGemma is ready. Starting agent pipeline...",
-        })
 
         # Run the orchestrator and stream updates
-        orchestrator = Orchestrator()
-
         async for step in orchestrator.run(case):
             await websocket.send_json({
                 "type": "step_update",
@@ -93,7 +91,7 @@ async def agent_websocket(websocket: WebSocket):
 
         # Send final report
         report = orchestrator.get_result()
-        if report:
+        if report is not None:
             await websocket.send_json({
                 "type": "report",
                 "report": report.model_dump(mode="json"),
