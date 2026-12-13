@@ -386,10 +386,13 @@ def test_stoplisted_and_short_names_are_ignored_and_reported():
 
 def test_no_known_allergies_phrases():
     for t in ["NKDA", "No known drug allergies.", "Allergies: none", "Allergies: NKA",
-              "denies any drug allergies", "no known allergies"]:
+              "denies any drug allergies", "no known allergies", "Allergies: none known.",
+              "Allergies: NKDA. Presents with fatigue but no fever."]:
         assert states_no_known_allergies(t), t
     for t in ["allergic to zorvane", "no known history of asthma", "", "Allergies: nilotinib",
-              "Allergies: nonetheless unclear"]:
+              "Allergies: nonetheless unclear", "Allergies: none except sulfa",
+              "Allergies: no known penicillin allergy", "NKDA except codeine",
+              "No known drug allergies other than quellimab", "NKDA but reports a rash with tessaline"]:
         assert states_no_known_allergies(t) is None, t
 
 def test_placeholders():
@@ -441,7 +444,7 @@ A word boundary is "not preceded or followed by a letter or digit". The vocabula
 
 Allergy context is the union of two things. (a) Sentences: a sentence ends at a newline, or at a `.` that is followed by whitespace or the end of the text and does not directly follow a digit (so `1.` list numbers and decimals do not split). A `;` does not end a sentence. A sentence is about allergy when it contains `allerg` or `anaphyla`, case-insensitive. (b) Lists: a line containing an allergy header (`allerg`, then up to 40 characters that are not `:`, `.`, `;` or a newline, then `:`) opens a list. If nothing but whitespace follows the colon, every following line is allergy context. If text follows the colon, only following lines that start with a list marker (`-`, `*`, `•`, `1.`, `1)`) are. Either way the list ends at the first of: a blank line; a line that is only a label and a colon; a line that starts with one of `SECTION_LABELS` followed by a colon. `SECTION_LABELS` is a module constant (casefolded): medications, medication, meds, current medications, current meds, home medications, home meds, medication list, pmh, past medical history, medical history, history, hpi, history of present illness, social history, family history, surgical history, psh, vitals, vital signs, labs, laboratory, lab results, exam, physical exam, examination, assessment, plan, assessment and plan, impression, diagnosis, diagnoses, problem list, problems, chief complaint, cc, ros, review of systems, imaging, procedures, immunizations, vaccinations. A list that runs on into an unlabelled section over-reads it as allergies; that is the accepted direction, and the report shows the allergies as written.
 
-`states_no_known_allergies` matches, case-insensitive: `\bNKDA\b`, `\bNKA\b`, `no known (drug |medication )?allergies`, `denies (any )?(drug |medication )?allergies`, `allergies:\s*(none|nil|no known|nka|nkda)\b`. The closing `\b` matters: without it "Allergies: nilotinib" reads as "nil".
+`states_no_known_allergies` matches, case-insensitive: `\bNKDA\b`, `\bNKA\b`, `no known (drug |medication )?allergies`, `denies (any )?(drug |medication )?allergies`, `allergies:\s*(none( known)?|nil( known)?|no known|nka|nkda)` followed by optional whitespace and then `.`, `;`, `,`, a newline or the end of the text. That ending matters: without it "Allergies: nilotinib" reads as "nil" and "Allergies: no known penicillin allergy" reads as no allergies at all. For every pattern, if the rest of the same sentence after the match contains `except`, `other than`, `apart from`, `aside from`, `besides` or `but` as whole words, the function returns None ("NKDA except codeine" is not a statement of no known allergies).
 
 - [ ] **Step 4: Run the tests**
 
