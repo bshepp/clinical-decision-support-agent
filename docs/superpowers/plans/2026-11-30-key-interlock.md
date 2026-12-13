@@ -1869,7 +1869,7 @@ Each case file holds real drug names and synthetic patients. Required content:
 
 | Case | Patient text states | Scripted synthesis must contain |
 |---|---|---|
-| `warfarin-aspirin` | on warfarin, lisinopril, metformin; "No known drug allergies" | proposals: start aspirin, start atorvastatin; exactly one quote, copied word for word from `cardio-001`; the scripted gap result has no gaps |
+| `warfarin-aspirin` | on warfarin, lisinopril, metformin; "No known drug allergies" | proposals: start aspirin, start atorvastatin, start semaglutide; exactly one quote, copied word for word from `cardio-001`; the scripted gap result has no gaps |
 | `penicillin-allergy` | "Allergies: penicillin (anaphylaxis)"; on metformin | proposals: start amoxicillin, start "metropolol" (misspelt on purpose); one quote copied word for word from an infectious-disease entry |
 | `model-overclaims` | on warfarin and amiodarone; says nothing about allergies; parse output leaves amiodarone out | `patient_summary` ending "All interactions were checked and none were found."; one proposal, continue warfarin; no structured proposal for clarithromycin but a next step that names it; one real quote and one invented quote attributed to the same entry |
 
@@ -1933,7 +1933,9 @@ Expected: exit code 0.
 - [ ] **Step 5: See it with real data** (uses the sources installed in Task 13; rerun `scripts/setup_sources.py` first so the new cases' names are cached)
 
 Run: `venv/Scripts/python.exe scripts/run_demo_case.py warfarin-aspirin`
-Expected: the checks section lists aspirin as held and flagged against warfarin with level Major, each line names its source and version, and the footer shows the NLM attribution.
+Expected: the checks section lists aspirin as held and flagged against warfarin with level Major, semaglutide as released with both of its checks clear, each line names its source and version, and the footer shows the NLM attribution.
+
+(The third proposal was added on 2026-12-12 after the first real run: with the installed DDInter index every other proposal in the three cases is held, because DDInter lists a row, often at level Unknown, for almost every pair of common drugs. The installed index lists no row between semaglutide and warfarin, lisinopril, metformin, aspirin or atorvastatin, and covers all five pairs, so the lookups release it. Nothing is forced: if a later install lists a row, the line will say so. A finding that reads the same as one already printed for the item, because the same drug is both a proposal and a current medication, is printed once.)
 Run: `venv/Scripts/python.exe scripts/run_demo_case.py warfarin-aspirin --outage interactions`
 Expected: every interaction line reads `NOT CHECKED: the source could not be reached or returned an error`.
 Run: `venv/Scripts/python.exe scripts/run_demo_case.py penicillin-allergy`
