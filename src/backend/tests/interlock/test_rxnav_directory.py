@@ -311,10 +311,10 @@ def test_known_names(tmp_path):
     assert d.known_names() == ["warfarin", "Coumadin"]
 
 
-async def test_fetch_names_keeps_ingredients_of_four_and_brands_of_five(tmp_path):
+async def test_fetch_names_keeps_ingredients_and_brands_of_four_or_more(tmp_path):
     d, _ = _directory_and_handler(tmp_path, {
         "allconcepts.json": _json({"minConceptGroup": {"minConcept": [
             {"rxcui": "1", "name": "iron", "tty": "IN"}, {"rxcui": "2", "name": "tin", "tty": "IN"},
-            {"rxcui": "3", "name": "Muse", "tty": "BN"}, {"rxcui": "4", "name": "Advil", "tty": "BN"},
+            {"rxcui": "3", "name": "Tums", "tty": "BN"}, {"rxcui": "4", "name": "Abc", "tty": "BN"},
             {"rxcui": "5", "name": "aspirin 81 MG", "tty": "SCDC"}]}})})
-    assert await d.fetch_names() == ["iron", "Advil"]
+    assert await d.fetch_names() == ["iron", "Tums"]

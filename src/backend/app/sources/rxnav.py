@@ -125,8 +125,8 @@ def _parse_names(data: dict[str, Any]) -> list[str]:
         concept = _dict(concept, "minConcept entry")
         name = _text(concept.get("name"), "concept name").strip()
         tty = concept.get("tty")
-        # ingredients of four or more characters, brands of five or more, nothing else
-        if (tty == "IN" and len(name) >= 4) or (tty == "BN" and len(name) >= 5):
+        # ingredients and brands of four or more characters (the scanner's minimum), nothing else
+        if tty in ("IN", "BN") and len(name) >= 4:
             names.append(name)
     return names
 
