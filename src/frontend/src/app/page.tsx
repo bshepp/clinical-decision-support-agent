@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { PatientInput } from "@/components/PatientInput";
+import { PatientInput, type Submission } from "@/components/PatientInput";
 import { AgentPipeline } from "@/components/AgentPipeline";
-import { CDSReport } from "@/components/CDSReport";
+import { InterlockReport } from "@/components/InterlockReport";
 import { FeedbackWidget } from "@/components/FeedbackWidget";
 import { useAgentWebSocket } from "@/hooks/useAgentWebSocket";
 import { reportToMarkdown } from "@/lib/reportToMarkdown";
@@ -11,29 +11,33 @@ import { reportToMarkdown } from "@/lib/reportToMarkdown";
 export default function Home() {
   const { steps, report, isRunning, isWarmingUp, warmUpMessage, error, submitCase, reset } = useAgentWebSocket();
   const [hasSubmitted, setHasSubmitted] = useState(false);
-  const [lastPatientText, setLastPatientText] = useState("");
 
-  const handleSubmit = (patientText: string) => {
-    setHasSubmitted(true);
-    setLastPatientText(patientText);
-    submitCase({
-      patient_text: patientText,
-      include_drug_check: true,
-      include_guidelines: true,
-    });
-  };
+  const [lastSubmission, setLastSubmission] = useState<Submission | null>(null);
+
+  const handleSubmit = useCallback(
+    (submission: Submission) => {
+      setHasSubmitted(true);
+      setLastSubmission(submission);
+      submitCase({
+        ...submission,
+        include_drug_check: true,
+        include_guidelines: true,
+      });
+    },
+    [submitCase]
+  );
 
   const handleNewCase = useCallback(() => {
     reset();
     setHasSubmitted(false);
-    setLastPatientText("");
+    setLastSubmission(null);
   }, [reset]);
 
   const handleRetry = useCallback(() => {
-    if (lastPatientText) {
-      handleSubmit(lastPatientText);
+    if (lastSubmission) {
+      handleSubmit(lastSubmission);
     }
-  }, [lastPatientText]);
+  }, [lastSubmission, handleSubmit]);
 
   const handleDownload = useCallback(() => {
     if (!report) return;
@@ -165,7 +169,7 @@ export default function Home() {
             {/* CDS Report (right) */}
             <div className="lg:col-span-2">
               {report ? (
-                <CDSReport report={report} />
+                <InterlockReport report={report} />
               ) : isWarmingUp ? (
                 <div className="flex items-center justify-center h-64">
                   <div className="text-center max-w-lg">
@@ -192,8 +196,7 @@ export default function Home() {
                     </p>
                     <p className="text-xs text-gray-400 mt-4 italic">
                       While you wait: this pipeline will parse the patient case, generate
-                      a differential diagnosis, check drug interactions against real FDA
-                      databases, retrieve clinical guidelines, and detect care gaps.
+                      a differential diagnosis, look up drug interactions and allergies in the installed sources, retrieve clinical guidelines, and detect care gaps.
                     </p>
                   </div>
                 </div>

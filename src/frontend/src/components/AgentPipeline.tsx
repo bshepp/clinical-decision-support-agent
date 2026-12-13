@@ -62,9 +62,9 @@ const STEP_MESSAGES: Record<string, string[]> = {
     "Evaluating clinical evidence...",
   ],
   drugs: [
-    "Querying OpenFDA drug database...",
-    "Checking RxNorm interactions...",
-    "Evaluating medication safety...",
+    "Looking up drug names...",
+    "Checking the interaction source...",
+    "Checking recorded allergies...",
   ],
   guidelines: [
     "Searching clinical guideline database...",
@@ -75,6 +75,10 @@ const STEP_MESSAGES: Record<string, string[]> = {
     "Cross-referencing care plan with guidelines...",
     "Detecting care gaps...",
     "Checking for contraindications...",
+  ],
+  final_checks: [
+    "Re-running every lookup on the final text...",
+    "Assembling the report from the lookups...",
   ],
   synthesize: [
     "Compiling analysis results...",

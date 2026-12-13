@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import type { InterlockedReport } from "@/lib/reportTypes";
 
 interface Step {
   step_id: string;
@@ -16,11 +17,13 @@ interface CaseSubmission {
   patient_text: string;
   include_drug_check: boolean;
   include_guidelines: boolean;
+  demo_case?: string;
+  simulate_outage?: string;
 }
 
 interface UseAgentWebSocketReturn {
   steps: Step[];
-  report: any | null;
+  report: InterlockedReport | null;
   isRunning: boolean;
   isWarmingUp: boolean;
   warmUpMessage: string | null;
@@ -44,9 +47,14 @@ function getWsUrl(): string {
   return "ws://localhost:8002/ws/agent";
 }
 
+/** The backend's HTTP address, derived from the same URL the WebSocket uses. */
+export function getHttpBase(): string {
+  return getWsUrl().replace(/^ws/, "http").replace(/\/ws\/agent\/?$/, "");
+}
+
 export function useAgentWebSocket(): UseAgentWebSocketReturn {
   const [steps, setSteps] = useState<Step[]>([]);
-  const [report, setReport] = useState<any | null>(null);
+  const [report, setReport] = useState<InterlockedReport | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [isWarmingUp, setIsWarmingUp] = useState(false);
   const [warmUpMessage, setWarmUpMessage] = useState<string | null>(null);
@@ -79,7 +87,8 @@ export function useAgentWebSocket(): UseAgentWebSocketReturn {
 
       switch (data.type) {
         case "ack":
-          // Pipeline acknowledged
+          // Pipeline acknowledged. In demo mode no model_ready follows, and
+          // none is waited for: progress and the report show as they arrive.
           break;
 
         case "warming_up":

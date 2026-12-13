@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getHttpBase } from "@/hooks/useAgentWebSocket";
+import type { DemoCase, DemoCases } from "@/lib/reportTypes";
 
 // Sample patient cases for quick testing
 const SAMPLE_CASES = [
@@ -47,42 +49,113 @@ Urinalysis: Large ketones, glucose >1000`,
   },
 ];
 
+export interface Submission {
+  patient_text: string;
+  demo_case?: string;
+  simulate_outage?: string;
+}
+
 interface PatientInputProps {
-  onSubmit: (patientText: string) => void;
+  onSubmit: (submission: Submission) => void;
   isLoading: boolean;
 }
 
+const NO_OUTAGE = "none";
+
 export function PatientInput({ onSubmit, isLoading }: PatientInputProps) {
   const [text, setText] = useState("");
+  const [demo, setDemo] = useState<DemoCases | null>(null);
+  const [outage, setOutage] = useState(NO_OUTAGE);
+
+  // Demo cases are optional: if the fetch fails the page keeps its sample cases.
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${getHttpBase()}/api/demo/cases`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: DemoCases | null) => {
+        if (!cancelled && data && data.enabled) setDemo(data);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const withOutage = (submission: Submission): Submission =>
+    outage === NO_OUTAGE ? submission : { ...submission, simulate_outage: outage };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (text.trim()) {
-      onSubmit(text.trim());
+      onSubmit(withOutage({ patient_text: text.trim() }));
     }
+  };
+
+  const runDemoCase = (c: DemoCase) => {
+    onSubmit(withOutage({ patient_text: c.patient_text, demo_case: c.case_id }));
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {/* Sample case buttons */}
-      <div>
-        <label className="block text-sm font-medium text-gray-600 mb-2">
-          Quick Start — Load a sample case:
-        </label>
-        <div className="flex flex-wrap gap-2">
-          {SAMPLE_CASES.map((sample) => (
-            <button
-              key={sample.label}
-              type="button"
-              onClick={() => setText(sample.text)}
-              className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+      {demo ? (
+        <div>
+          <label className="block text-sm font-medium text-gray-600 mb-2">
+            Run a bundled case:
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {demo.cases.map((c) => (
+              <button
+                key={c.case_id}
+                type="button"
+                onClick={() => runDemoCase(c)}
+                disabled={isLoading}
+                className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 transition-colors"
+              >
+                {c.title}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3">
+            <label
+              htmlFor="simulate-outage"
+              className="block text-sm font-medium text-gray-600 mb-1"
             >
-              {sample.label}
-            </button>
-          ))}
+              Simulate an outage
+            </label>
+            <select
+              id="simulate-outage"
+              value={outage}
+              onChange={(e) => setOutage(e.target.value)}
+              className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md"
+            >
+              <option value={NO_OUTAGE}>none</option>
+              {demo.outages.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
-
+      ) : (
+        <div>
+          <label className="block text-sm font-medium text-gray-600 mb-2">
+            Quick Start — Load a sample case:
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {SAMPLE_CASES.map((sample) => (
+              <button
+                key={sample.label}
+                type="button"
+                onClick={() => setText(sample.text)}
+                className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+              >
+                {sample.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {/* Text input */}
       <div>
         <label
