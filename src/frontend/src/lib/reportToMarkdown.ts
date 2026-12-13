@@ -12,14 +12,17 @@ import {
 
 const NONE = "None.";
 
+/** One definition of a line break: CRLF, CR, LF, VT, FF, NEL, LS and PS. */
+const LINE_BREAK = "\\r\\n|[\\r\\n\\u000B\\u000C\\u0085\\u2028\\u2029]";
+
 /** Line breaks collapsed to single spaces, so a value stays on one line. */
 function oneLine(text: string): string {
-  return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+  return text.replace(new RegExp(`\\s*(?:${LINE_BREAK})(?:\\s|${LINE_BREAK})*`, "g"), " ").trim();
 }
 
 /** Model-written text as a blockquote: "> " starts every line, continuation lines included. */
 function quote(text: string, indent = ""): string[] {
-  return text.split(/\r?\n/).map((l) => `${indent}> ${l}`);
+  return text.split(new RegExp(LINE_BREAK)).map((l) => `${indent}> ${l}`);
 }
 
 function receiptLines(check: LockResult, indent: string): string[] {
