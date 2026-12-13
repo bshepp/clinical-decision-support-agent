@@ -480,7 +480,7 @@ git commit -m "feat(interlock): deterministic drug-name and allergy text scan"
   - `async def allergy_lock(subject: CheckedDrug, record: AllergyRecord, directory: Optional[DrugDirectory], *, enabled: bool, now: datetime) -> LockResult`
   - `def normalise_quote(text: str) -> str`
   - `def quote_lock(cited_id: str, quoted_text: str, corpus: Optional[QuoteSource], *, unavailable: Optional[Reason], now: datetime) -> LockResult`
-- Produces, in `conftest.py`: `NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)`; `async def checked(directory, item_id: str, name: str) -> CheckedDrug`; `StubCorpus` holding two entries, with `info.id == "fixture-corpus"`: `id="g1"`, `title="Fixture Guideline"`, `source="Fixture Society"`, `text="Target BP <130/80 for most adults. Use a thiazide — or an ACE inhibitor — first line."`; and `id="g2"`, `title="Fixture Guideline Two"`, `source="Fixture Society"`, `text="Contraindicated in non-pregnant adults with untreated hypertension."`; `FaultySource(inner, error: Exception)`, a wrapper whose every method raises `error`.
+- Produces, in `conftest.py`: `NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)`; `async def checked(directory, item_id: str, name: str) -> CheckedDrug`; `StubCorpus` holding two entries, with `info.id == "fixture-corpus"`: `id="g1"`, `title="Fixture Guideline"`, `source="Fixture Society"`, `text="Target BP <130/80 for most adults. Use a thiazide — or an ACE inhibitor — first line."`; `id="g2"`, `title="Fixture Guideline Two"`, `source="Fixture Society"`, `text="Contraindicated in non-pregnant adults with untreated hypertension."`; and `id="g3"`, `title="Fixture Guideline Three"`, `source="Fixture Society"`, `text="Keep the dose below 7.5 mg in adults who can't tolerate more."`; `FaultySource(inner, error: Exception)`, a wrapper whose every method raises `error`.
 
 - [ ] **Step 1: Write the failing tests**, one parametrised case per row. `others` items get ids `o1`, `o2`, in order. `S` is the fixture interaction source, `D` the fixture directory.
 
@@ -506,6 +506,7 @@ Interaction lock:
 | I16 | zorvane | brantol | `FaultySource(S, SourceUnavailable())`, then `FaultySource(S, ValueError())` | NOT_CHECKED, `SOURCE_ERROR` | no exception escapes |
 | I17 | tessaline | Tessaduo | | FLAGGED | the combination shares tessaline with the subject, and its other ingredient is still compared: `findings[0].other_name == "mivarex"`; `compared_item_ids == ["o1"]` |
 | I18 | mivarex | Duobrant | | CLEAR | the shared ingredient is set aside, brantol is still compared: `text == "no interaction listed with brantol"`; `compared_item_ids == ["o1"]` |
+| I19 | Duobrant | Tessaduo | | FLAGGED | two combinations sharing mivarex: the mivarex–tessaline row is still found: `findings[0].subject_name == "mivarex"`, `findings[0].other_name == "tessaline"` |
 
 Allergy lock (`rec(...)` means `await resolve_allergies([...], phrase, True, D)`):
 
@@ -550,6 +551,9 @@ Quote lock (corpus is `StubCorpus`, `unavailable=None` unless stated):
 | Q13 | g2 | `indicated in non-pregnant adults with untreated hypertension.` | FLAGGED (starts inside "Contraindicated": the opposite meaning) |
 | Q14 | g2 | `pregnant adults with untreated hypertension.` | FLAGGED (starts after the hyphen of "non-pregnant") |
 | Q15 | g2 | `Contraindicated in non-pregnant adults with untreated hypertension` | CLEAR (whole words; the closing full stop may be left off) |
+| Q16 | g3 | `Keep the dose below 7` | FLAGGED (ends inside the number 7.5) |
+| Q17 | g3 | `mg in adults who can` | FLAGGED (ends inside "can't") |
+| Q18 | g3 | `Keep the dose below 7.5 mg in adults who can’t tolerate more` | CLEAR (typographic apostrophe in the quote, plain one in the entry) |
 
 Three more tests:
 
@@ -586,7 +590,7 @@ A CLEAR or FLAGGED result carries exactly one receipt: `query` names every key p
 
 `resolve_allergies` drops entries for which `is_no_allergy_placeholder` is true, then for each remaining entry tries, in order: the alias table (then `resolve_class` on the alias target), `directory.resolve`, `directory.resolve_class`. A directory error sets `error=Reason.SOURCE_ERROR`; `directory is None` sets `error=Reason.SOURCE_NOT_INSTALLED`.
 
-`normalise_quote`: map `‘ ’` to `'`, `“ ”` to `"`, `– —` to `-`; collapse all whitespace runs (including ` `) to one space; strip; casefold. Nothing else. `quote_lock`, first matching rule wins: `unavailable` set → that reason, whether or not a corpus was passed; corpus None → `SOURCE_NOT_INSTALLED`; fewer than five whitespace-separated tokens → `QUOTE_TOO_SHORT`; entry missing → `ENTRY_NOT_FOUND`; the normalised quote occurs in the normalised entry text on whole-word boundaries → CLEAR; otherwise FLAGGED. Whole-word boundaries: some occurrence starts at the start of the text or right after whitespace or one of `( [ " '`, and ends at the end of the text or right before whitespace or one of `. , ; : ! ? ) ] " '`. A plain substring test is not enough: it would find "indicated in ..." inside "Contraindicated in ...". Both CLEAR and FLAGGED carry one receipt whose digest is of the entry text.
+`normalise_quote`: map `‘ ’` to `'`, `“ ”` to `"`, `– —` to `-`; collapse all whitespace runs (including ` `) to one space; strip; casefold. Nothing else. `quote_lock`, first matching rule wins: `unavailable` set → that reason, whether or not a corpus was passed; corpus None → `SOURCE_NOT_INSTALLED`; fewer than five whitespace-separated tokens → `QUOTE_TOO_SHORT`; entry missing → `ENTRY_NOT_FOUND`; the normalised quote occurs in the normalised entry text on whole-word boundaries → CLEAR; otherwise FLAGGED. Whole-word boundaries are judged on whitespace-separated tokens: for some occurrence, the part of the entry's token before the match start is empty or consists only of opening characters `( [ " '`, and the part of the entry's token after the match end is empty or consists only of closing characters `. , ; : ! ? ) ] " '`. Punctuation inside a token is not a boundary: a quote may not end at the `7` of `7.5` or at the `can` of `can't`. A plain substring test is not enough either: it would find "indicated in ..." inside "Contraindicated in ...". Both CLEAR and FLAGGED carry one receipt whose digest is of the entry text.
 
 Each lock body sits inside `try/except Exception` that returns `not_checked(lock, Reason.SOURCE_ERROR)`.
 
