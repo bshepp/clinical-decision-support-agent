@@ -82,3 +82,18 @@ async def test_detailed_result_reports_repair():
     svc = _service_with(_FakeResponse(content='{"patient_summary": "abc"', finish_reason="length"))
     r = await svc.generate_structured_detailed("p", _Summary)
     assert (r.value.patient_summary, r.repaired, r.may_be_incomplete) == ("abc", True, True)
+
+
+def test_extract_json_of_truncated_unfenced_json_returns_the_whole_tail():
+    text = '{"a": [1, 2], "b": [{"c": "cut off'
+    assert MedGemmaService._extract_json(text) == text
+
+
+def test_extract_json_with_a_stray_unclosed_bracket_returns_the_tail_from_it():
+    # Known cost of the change, pinned on purpose: prose with a stray unclosed bracket ahead of a
+    # complete object now returns the tail from that bracket, which does not parse.
+    text = 'Note [unclosed. Answer: {"a": 1}'
+    assert MedGemmaService._extract_json(text) == text[text.index("["):]
+    import json
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(MedGemmaService._extract_json(text))

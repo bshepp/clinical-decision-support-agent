@@ -61,11 +61,36 @@ async def _run_with_failures(sources, monkeypatch, failing, mode):
     return await run_case(script, sources, retrieval=retrieval)
 
 
+def _step(orch, step_id):
+    return next(s for s in orch.state.steps if s.step_id == step_id)
+
+
+def _assert_injected(orch, step_id: str, mode: str, failing) -> None:
+    """The failure named for this step really happened, so a no-op injection cannot pass."""
+    step = _step(orch, step_id)
+    if step_id == "parse":
+        # "not json" is the parse failure in both modes: it is the one the pipeline survives
+        # (a parse step that times out ends the run with no report; see the test below).
+        assert step.status is AgentStepStatus.COMPLETED
+        assert orch.state.patient_list_reliable is False
+        return
+    if step_id == "conflicts" and "guidelines" in failing:
+        # With no guidelines the gap step makes no model call, so the injected failure never
+        # gets a chance to fire: the step completes with no gaps.
+        assert step.status is AgentStepStatus.COMPLETED
+        assert orch.state.gap_detection.gaps == []
+        return
+    assert step.status is AgentStepStatus.FAILED, (step_id, step.error)
+    assert step.timed_out is (mode == "timeout"), (step_id, step.error)
+
+
 @pytest.mark.parametrize("failing", [(s,) for s in STEPS] + list(itertools.combinations(STEPS, 2)))
 @pytest.mark.parametrize("mode", MODES)
 async def test_no_failure_combination_breaks_the_interlock(sources, monkeypatch, failing, mode):
     orch, report = await _run_with_failures(sources, monkeypatch, failing, mode)
     assert report is not None                                   # reasoning always succeeds here
+    for step_id in failing:
+        _assert_injected(orch, step_id, mode, failing)
     assert_interlock_invariants(report, sources)
     if "final_checks" in failing:
         assert report.checks.released == []
@@ -106,3 +131,14 @@ async def test_a_failing_synthesis_opinion_builder_falls_back_to_the_reasoning_o
         p["drug_name"] for p in reasoning["medication_proposals"]]
     assert_interlock_invariants(report, sources)
     assert any(r.exc_info and "opinion exploded" in str(r.exc_info[1]) for r in caplog.records)
+
+
+async def test_a_parse_step_that_times_out_yields_no_report(sources, monkeypatch):
+    monkeypatch.setattr(settings, "agent_step_timeout_seconds", TIMEOUT)
+    script = honest_script()
+    script["PatientProfile"] = {"sleep": SLEEP, "then": script["PatientProfile"]}
+    orch, report = await run_case(script, sources)
+    assert report is None
+    parse = _step(orch, "parse")
+    assert parse.status is AgentStepStatus.FAILED and parse.timed_out is True
+    assert all(s.status is AgentStepStatus.SKIPPED for s in orch.state.steps if s.step_id != "parse")
