@@ -369,7 +369,7 @@ git commit -m "feat(interlock): source protocols, table sources, invented-drug f
   - `states_no_known_allergies(text: str) -> Optional[str]`: the matched phrase, or None
   - `is_no_allergy_placeholder(value: str) -> bool`
   - `allergy_context_names(text: str, scanner: DrugNameScanner, aliases: Mapping[str, str] = ALLERGY_CLASS_ALIASES) -> list[str]`
-  - `SCAN_EVERYDAY_WORDS: frozenset[str]` = `air, today, thrive, water, lead` (added 2026-12-12, in Task 13's fix round). Always a subset of `SCAN_STOPLIST`. The stoplist exists so that a lab value is not read as a medication; that reason does not hold inside an allergy statement. So `names_in` ignores the whole stoplist, and `allergy_context_names` ignores only the everyday words: a stoplisted substance in the vocabulary (iron, albumin, thrombin and the like) is still found in allergy context. `ignored` is unchanged.
+  - `SCAN_EVERYDAY_WORDS: frozenset[str]` = `air, today, thrive, water, lead` (added 2026-12-12, in Task 13's fix round). Always a subset of `SCAN_STOPLIST`. The stoplist exists so that a lab value is not read as a medication; that reason does not hold inside an allergy statement. So `names_in` ignores the whole stoplist, and `allergy_context_names` ignores only the everyday words: a stoplisted substance in the vocabulary (iron, albumin, thrombin and the like) is still found in allergy context. `ignored` is unchanged. The scanner hands `allergy_context_names` the table it needs through a public method, `allergy_table(aliases)`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -632,7 +632,7 @@ git commit -m "feat(interlock): interaction, allergy and quote locks"
   - `NLM_ATTRIBUTION = "This product uses publicly available data from the U.S. National Library of Medicine (NLM), National Institutes of Health, Department of Health and Human Services; NLM is not responsible for the product and does not endorse or recommend this or any other product."`
   - `class RxNavDirectory` implementing `DrugDirectory`: `__init__(self, cache_dir: Path, *, client: Optional[httpx.AsyncClient] = None, base_url: str = settings.rxnorm_base_url, timeout: float = settings.source_timeout_seconds, offline: bool = False, min_interval: float = 0.06)`
   - `async def atc_letters(self, name: str) -> set[str]` (used by Task 13)
-  - `async def fetch_version(self) -> str` and `async def fetch_names(self) -> list[str]` (used by Task 13)
+  - `async def fetch_version(self) -> str` and `async def fetch_names(self) -> list[str]` (used by Task 13). `fetch_names` applies the length rule itself, because only it sees each entry's `tty`: it returns ingredient names (`tty` `IN`) of four or more characters and brand names (`tty` `BN`) of five or more, and leaves out an entry with any other `tty` (amended 2026-12-12 in Task 13's fix round 2; the first install put 55 four-letter brand names such as Muse, Tact and Stye into the scan vocabulary).
   - `info`: `id="rxnav"`, `version` read from `cache_dir/meta.json` key `rxnorm_version` or `"not set up"`, `licence="public (NLM terms of service)"`, `standing="public reference data from the U.S. National Library of Medicine, read through its API; not clinically certified for this use"`, `attribution=NLM_ATTRIBUTION`
   - `known_names()` reads `cache_dir/names.json` (a JSON list); `[]` when absent.
 
@@ -1661,7 +1661,7 @@ git commit -m "test(interlock): proof suite - lying model, canary, schema walk, 
 
 **Rows that cannot be matched (added 2026-12-12 after the first real install).** 76 of the 1,971 DDInter names did not resolve, 54 of them route or form entries written as `Name (qualifier)`. Their 7,472 pairs were left out without a trace, and 531 of those pairs are listed by DDInter under a bracketed entry and not under the plain entry of the same drug, so a pair could read "no interaction listed" when DDInter lists one. Two rules close this. First, a bracketed entry that has no answer of its own takes the key of its bare name (`match_name`), which is the plan's shared-key rule applied to DDInter's own naming of route and form entries; its rows are kept and still show DDInter's name. Second, what is still unmatched is written into the index and counted in the standing that every report shows.
 
-`build_index` rules: a DDInter drug with `key_of[id] is None` is left out, and so is every row that mentions it. The index gets a top-level `"unmatched"` list, sorted by name, with one `{"name": <DDInter name>, "pairs": <distinct pairs left out that mention it>}` for each such drug. When that list is not empty, the standing gains this sentence directly after `Not clinically certified.` and before the category sentence: `f" DDInter drug names with no RxNorm match: {n_unmatched} (pairs left out: {n_left_out}). An interaction that DDInter gives only under one of those names is not found."`, where `n_left_out` counts each left-out pair once. A row whose two drugs share a key is dropped. A drug is `home` when `home_files[id] & atc_letters[id]` is not empty. When several DDInter drugs share one key, the key is `home` only if all of them are. Rows keep DDInter's names in `a_name`/`b_name`. `info`: `id="ddinter-bulk"`, `version=f"downloaded {fetched_on}, categories {letters}, {n_pairs} pairs"`, `licence="non-commercial; the site states both CC BY-NC-SA 4.0 and all rights reserved; never redistributed by this project"`, `standing=f"DDInter bulk download: {n_pairs} pairs over {n_drugs} drugs, severity level only. The DDInter 2.0 paper reports about {PUBLISHED_PAIR_COUNT} pairs, so this is not the whole database. Not clinically certified."` When any installed letter is in `UNLISTED_CATEGORIES`, the standing ends with one more sentence: `f" Category files served by the site but not listed on its download page: {', '.join(unlisted)}."` (letters sorted).
+`build_index` rules: a DDInter drug with `key_of[id] is None` is left out, and so is every row that mentions it. The index gets a top-level `"unmatched"` list, sorted by name, with one `{"name": <DDInter name>, "pairs": <distinct pairs left out that mention it>}` for each such drug. When that list is not empty, the standing gains this sentence directly after `Not clinically certified.` and before the category sentence: `f" DDInter drug names with no RxNorm match: {n_unmatched} (pairs left out: {n_left_out}). An interaction that DDInter gives only under one of those names is not found."`, where `n_left_out` counts each left-out pair once (a pair between two unmatched drugs, or one listed in two files or at two levels, is one pair). The index also carries `n_left_out` as the top-level `"pairs_left_out"`, and the setup script prints that number. A row whose two drugs share a key is dropped. A drug is `home` when `home_files[id] & atc_letters[id]` is not empty. When several DDInter drugs share one key, the key is `home` only if all of them are. Rows keep DDInter's names in `a_name`/`b_name`. `info`: `id="ddinter-bulk"`, `version=f"downloaded {fetched_on}, categories {letters}, {n_pairs} pairs"`, `licence="non-commercial; the site states both CC BY-NC-SA 4.0 and all rights reserved; never redistributed by this project"`, `standing=f"DDInter bulk download: {n_pairs} pairs over {n_drugs} drugs, severity level only. The DDInter 2.0 paper reports about {PUBLISHED_PAIR_COUNT} pairs, so this is not the whole database. Not clinically certified."` When any installed letter is in `UNLISTED_CATEGORIES`, the standing ends with one more sentence: `f" Category files served by the site but not listed on its download page: {', '.join(unlisted)}."` (letters sorted).
 
 - [ ] **Step 1: Write the failing tests** with small invented CSV files written to `tmp_path`
 
@@ -1762,7 +1762,37 @@ def test_a_stoplisted_substance_is_still_read_in_an_allergy_statement():
     assert s.ignored == ["iron", "today"]
 
 def test_everyday_words_are_all_on_the_stoplist():
+    assert SCAN_EVERYDAY_WORDS == {"air", "today", "thrive", "water", "lead"}
     assert SCAN_EVERYDAY_WORDS <= SCAN_STOPLIST
+
+def test_an_everyday_word_is_not_read_as_an_allergy():
+    s = DrugNameScanner(["lead", "water", "zorvane"])
+    assert allergy_context_names("An allergy to zorvane can lead to hives; drinks water.", s) == ["zorvane"]
+```
+
+In `tests/interlock/test_rxnav_directory.py`:
+
+```python
+async def test_fetch_names_keeps_ingredients_of_four_and_brands_of_five(tmp_path):
+    d, _ = _directory_and_handler(tmp_path, {
+        "allconcepts.json": _json({"minConceptGroup": {"minConcept": [
+            {"rxcui": "1", "name": "iron", "tty": "IN"}, {"rxcui": "2", "name": "tin", "tty": "IN"},
+            {"rxcui": "3", "name": "Muse", "tty": "BN"}, {"rxcui": "4", "name": "Advil", "tty": "BN"},
+            {"rxcui": "5", "name": "aspirin 81 MG", "tty": "SCDC"}]}})})
+    assert await d.fetch_names() == ["iron", "Advil"]
+```
+
+In `tests/test_ddinter_build.py`:
+
+```python
+def test_a_left_out_pair_is_counted_once():
+    files = {"A": [_row("x", "z"), _row("x", "z", level="Minor"), _row("z", "q")],
+             "B": [_row("z", "x"), _row("q", "z")]}
+    index = build_index(files, {"x": "k1", "z": None, "q": None},
+                        {"x": {"A"}, "z": set(), "q": set()}, fetched_on="2026-12-12", file_digests={})
+    assert index["unmatched"] == [{"name": "q", "pairs": 1}, {"name": "z", "pairs": 2}]
+    assert index["pairs_left_out"] == 2
+    assert "no RxNorm match: 2 (pairs left out: 2)" in index["info"]["standing"]
 ```
 
 In `tests/interlock/test_table_sources.py`: `TableInteractionSource` groups its rows by pair when it loads, so `rows()` never walks every row (measured on the installed index: 21 ms a lookup, about two hundred lookups a case).
@@ -1786,11 +1816,11 @@ Expected: `No module named 'app.sources.ddinter_build'`.
 
 `scripts/setup_sources.py [--sources-dir PATH]`, in order:
 
-1. Download all fourteen category files (`ALL_CATEGORIES`; the owner decided on 2026-12-12 to install the six unlisted ones too) to `<sources-dir>/ddinter/raw/`, one request at a time, skipping files already present. Record each file's sha256.
-2. Create `RxNavDirectory(<sources-dir>/rxnav)`. Write `meta.json` with `rxnorm_version` from `fetch_version()` and the setup date. Write `names.json` from `fetch_names()`: ingredient names of four or more characters and brand names of five or more.
+1. Download all fourteen category files (`ALL_CATEGORIES`; the owner decided on 2026-12-12 to install the six unlisted ones too) to `<sources-dir>/ddinter/raw/`, one request at a time, skipping files already present. A downloaded file with the right header and no rows is refused like one with the wrong header. Record each file's sha256.
+2. Create `RxNavDirectory(<sources-dir>/rxnav)`. Write `meta.json` with `rxnorm_version` from `fetch_version()` and the setup date. Write `names.json` from `fetch_names()`, which already holds only ingredient names of four or more characters and brand names of five or more.
 3. For every distinct DDInter drug: `match_name(directory, name)` gives its key and its ATC letters. All answers go through the cache, so a rerun resumes.
 4. `build_index(...)` and write `<sources-dir>/ddinter/index.json`.
-5. For every drug name and allergy named in `app/demo/cases/*.json` (skip quietly if that folder does not exist yet): call `resolve`, `drug_classes` for each key, and `resolve_class` for each allergy and alias target, to warm the cache.
+5. For every drug name and allergy named in `app/demo/cases/*.json` (skip quietly if that folder does not exist yet): call `resolve`, `drug_classes` for each key, and `resolve_class` for each allergy and for every value of `ALLERGY_CLASS_ALIASES`, to warm the cache.
 6. Print: files installed, pairs, drugs, home drugs, DDInter names matched through their bare name (count), DDInter names that did not resolve (count and the first twenty), pairs left out, and the line `Published total is about 302516 pairs; this install has <n>.`
 
 `scripts/scan_audit.py`: builds the scanner from `load_sources()` and prints, most frequent first, every name the scan finds in the 62 guideline texts and in the demo cases' patient texts, with its count and one example line.
