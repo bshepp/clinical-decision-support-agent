@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     # External APIs
     openfda_api_key: str = ""  # Optional, increases rate limits
     rxnorm_base_url: str = "https://rxnav.nlm.nih.gov/REST"
+    source_timeout_seconds: float = 10.0  # per-request timeout for reference-data sources
     pubmed_base_url: str = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
     pubmed_api_key: str = ""  # Optional, increases rate limits
     hf_token: str = ""  # HuggingFace token for dataset downloads
