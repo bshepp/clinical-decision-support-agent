@@ -1050,6 +1050,10 @@ async def test_two_spellings_of_one_proposed_drug_keep_two_lines(sources): ...  
 async def test_a_proposal_with_no_drug_name_is_held(sources): ...
     # a proposal whose drug_name is "  " -> one held item, both checks NOT_RUN; nothing is released under it
 
+async def test_the_assembler_never_drops_an_outcome_item(sources): ...
+    # an outcome holding a FLAGGED "tessaline" proposal item plus a second PROPOSAL item named "Tessaline"
+    # and one with a blank name -> all three are in held + released; the flagged one is in held
+
 async def test_a_result_relabelled_as_another_lock_is_refused(sources): ...
     # note "On zorvane. Allergic to tessaline.", proposal tessaline. Replace its allergy result with a CLEAR
     # interaction result copied with lock=ALLERGY -> tessaline is HELD, its allergy check is NO_VALID_RECEIPT
@@ -1101,7 +1105,7 @@ The scan does not judge whether the note says a drug is taken, stopped or only a
   - for a quote: the lock is `QUOTE`, and when the check is CLEAR the receipt's `subject[1]` equals `digest_of(normalise_quote(quoted_text))` (the text shown as verified is the text that was checked). If that fails, `quoted_text` becomes None.
 - An item result whose lock is neither `INTERACTION` nor `ALLERGY` is ignored.
 - For each item, each of `INTERACTION` and `ALLERGY` must have a result; a missing one is `not_checked(lock, Reason.NOT_RUN)`. Status is `RELEASED` only when every result is CLEAR.
-- The assembler starts from the opinion's proposals, not from the outcome's items: every proposal in the opinion whose intent is not `STOP` must end up in `held` or `released`. One with no `PROPOSAL` item of the same casefolded name in the outcome becomes a held item (`as_written` = its `drug_name`, its intent, no normalised names, provenance `[PROPOSAL]`) with both locks `not_checked(lock, Reason.NOT_RUN)`. A proposed drug must never appear only in the opinion.
+- The assembler starts from the opinion's proposals, not from the outcome's items: every proposal in the opinion whose intent is not `STOP` must end up in `held` or `released`. One with no `PROPOSAL` item of the same casefolded name in the outcome becomes a held item (`as_written` = its `drug_name`, its intent, no normalised names, provenance `[PROPOSAL]`) with both locks `not_checked(lock, Reason.NOT_RUN)`. A proposed drug must never appear only in the opinion. The reverse holds too: every item in the outcome appears in the report. Outcome `PROPOSAL` items that share a name, have a blank name, or match no proposal in the opinion are all kept and vetted like any other item; none is dropped or overwritten.
 - `outcome is None`: one held item per non-stop proposal and one per `fallback_current` name, each with both locks `not_checked(lock, failure or Reason.LOCK_FAILED)`; one `QuoteCheck` per quote in the opinion (including gap quotes) with the same reason.
 - `held` and `released` hold proposals only; held is ordered flagged first, then not checked, otherwise in input order. Current medications and mentions go to their own lists with their own status.
 - `pipeline` notes use `STEP_NOTE` only (`"timed_out"` when `step.timed_out`). `step.error` is never copied.
