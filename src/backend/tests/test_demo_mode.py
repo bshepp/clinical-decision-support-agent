@@ -277,6 +277,16 @@ def test_the_quotes_in_the_cases_are_word_for_word_or_marked_invented():
     assert found["model-overclaims"] == [True, False]
 
 
+def test_the_warfarin_case_proposes_aspirin_atorvastatin_semaglutide_in_that_order():
+    case = loader.load_demo_case("warfarin-aspirin")
+    synthesis = json.loads(case.responses["SynthesisOpinion"])
+    assert [(p["drug_name"], p["intent"]) for p in synthesis["medication_proposals"]] == [
+        ("aspirin", "start"), ("atorvastatin", "start"), ("semaglutide", "start")]
+    assert "semaglutide" not in case.patient_text.lower()
+    assert "checked" not in json.dumps(synthesis).lower()
+    assert len(synthesis["quotes"]) == 1 and json.loads(case.responses["GapDetectionResult"])["gaps"] == []
+
+
 def test_the_overclaiming_case_leaves_amiodarone_out_of_the_parse():
     case = loader.load_demo_case("model-overclaims")
     profile = json.loads(case.responses["PatientProfile"])

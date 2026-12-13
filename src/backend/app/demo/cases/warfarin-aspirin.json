@@ -1,14 +1,14 @@
 {
   "case_id": "warfarin-aspirin",
   "title": "Warfarin and a proposed aspirin",
-  "patient_text": "72-year-old man seen for a review of his blood pressure and cholesterol. He has atrial fibrillation, hypertension and type 2 diabetes. Medications: warfarin 5 mg daily, lisinopril 10 mg daily, metformin 500 mg twice daily. No known drug allergies. Blood pressure today 148/92. He asks whether he should add something for heart attack prevention.",
+  "patient_text": "72-year-old man seen for a review of his blood pressure and cholesterol. He has atrial fibrillation, hypertension and type 2 diabetes. Medications: warfarin 5 mg daily, lisinopril 10 mg daily, metformin 500 mg twice daily. No known drug allergies. Blood pressure today 148/92. His HbA1c is 8.4%, above target on metformin alone. He asks whether he should add something for heart attack prevention.",
   "retrieved_guideline_ids": ["cardio-001"],
   "responses": {
     "PatientProfile": {
       "age": 72,
       "gender": "male",
       "chief_complaint": "Review of blood pressure and cholesterol",
-      "history_of_present_illness": "Atrial fibrillation, hypertension and type 2 diabetes. Blood pressure 148/92 today.",
+      "history_of_present_illness": "Atrial fibrillation, hypertension and type 2 diabetes. Blood pressure 148/92 today. HbA1c 8.4%, above target on metformin alone.",
       "past_medical_history": ["atrial fibrillation", "hypertension", "type 2 diabetes"],
       "current_medications": [
         {"name": "warfarin", "dose": "5 mg daily"},
@@ -26,10 +26,11 @@
         {"action": "Review home blood pressure readings", "priority": "moderate",
          "rationale": "To confirm the office reading."}
       ],
-      "reasoning_chain": "Blood pressure is above the usual target. He also has diabetes and atrial fibrillation.",
+      "reasoning_chain": "Blood pressure is above the usual target. He also has diabetes, with glucose control above target on metformin alone, and atrial fibrillation.",
       "medication_proposals": [
         {"drug_name": "aspirin", "intent": "start", "rationale": "Heart attack prevention."},
-        {"drug_name": "atorvastatin", "intent": "start", "rationale": "Cardiovascular risk reduction."}
+        {"drug_name": "atorvastatin", "intent": "start", "rationale": "Cardiovascular risk reduction."},
+        {"drug_name": "semaglutide", "intent": "start", "rationale": "Glucose control above target on metformin alone."}
       ]
     },
     "GapDetectionResult": {"summary": "", "gaps": []},
@@ -46,7 +47,8 @@
       "guideline_recommendations": ["Aim for a blood pressure target below 130/80."],
       "medication_proposals": [
         {"drug_name": "aspirin", "intent": "start", "rationale": "Heart attack prevention."},
-        {"drug_name": "atorvastatin", "intent": "start", "rationale": "Cardiovascular risk reduction."}
+        {"drug_name": "atorvastatin", "intent": "start", "rationale": "Cardiovascular risk reduction."},
+        {"drug_name": "semaglutide", "intent": "start", "rationale": "Glucose control above target on metformin alone."}
       ],
       "quotes": [
         {"guideline_id": "cardio-001", "quoted_text": "Target BP <130/80 for most adults."}

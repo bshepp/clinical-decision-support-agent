@@ -36,9 +36,13 @@ def _item_lines(item: CheckedItem, versions: dict[str, str]) -> list[str]:
     lines = [f"   {MARK[worst]} {intent}{item.as_written}"]
     for check in item.checks:
         lines.append(f"       {check.lock.value}: {OUTCOME_LABEL[check.outcome]}: {check.text}")
+        printed: set[tuple] = set()    # an identical finding line prints once; the report keeps both
         for finding in check.findings:
             level = f" (level {finding.severity})" if finding.severity else ""
-            lines.append(f"         {finding.subject_name} with {finding.other_name}{level}")
+            line = f"         {finding.subject_name} with {finding.other_name}{level}"
+            if (line, finding.source_id) not in printed:
+                printed.add((line, finding.source_id))
+                lines.append(line)
         for source_id in sorted({r.source_id for r in check.receipts}):
             lines.append(f"         source: {source_id} {versions.get(source_id, '')}".rstrip())
     return lines
