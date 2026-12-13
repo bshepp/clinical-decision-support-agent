@@ -19,7 +19,7 @@ tags:
 
 # Clinical Decision Support Agent
 
-> An agentic clinical decision support system powered by MedGemma 27B that parses patient cases, generates differential diagnoses, retrieves clinical guidelines, detects care gaps, and then re-checks every proposed medication against reference data with ordinary code before the report is assembled — all in real time.
+> An agentic clinical decision support system powered by MedGemma 27B that parses patient cases, generates differential diagnoses, retrieves clinical guidelines, detects care gaps, and then runs every proposed medication through lookups in reference data, in ordinary code, before the report is assembled — all in real time.
 
 **App demo:** Available upon request  
 **Video demo:** [Watch on YouTube](https://youtu.be/7ycHK7sjrRY)  
@@ -125,7 +125,7 @@ The sources are loaded once per server process, so a server started before the s
 
 DDInter data is licensed for non-commercial use only. It is downloaded at setup and never committed; `src/backend/data/sources/` is git-ignored.
 
-The demo in the browser, with no network and no model endpoint:
+The demo in the browser, with no network and no model endpoint (commands for Git Bash; the PowerShell form is given beside each):
 
 ```bash
 # backend
@@ -137,11 +137,21 @@ cd src/frontend
 NEXT_PUBLIC_WS_URL=ws://localhost:8002/ws/agent npm run dev
 ```
 
+PowerShell:
+
+```powershell
+# backend (from src/backend)
+$env:DEMO_MODE = "true"; $env:SOURCES_OFFLINE = "true"; venv/Scripts/python.exe -m uvicorn app.main:app --port 8002
+
+# frontend (from src/frontend)
+$env:NEXT_PUBLIC_WS_URL = "ws://localhost:8002/ws/agent"; npm run dev
+```
+
 The frontend has no ESLint set up; its checks are `npx tsc --noEmit` and `npm run build`.
 
 ### Switched off
 
-FHIR, CDS Hooks and MCP are switched off by a guard at the top of each module; they are not reworked for the interlock.
+FHIR, CDS Hooks and MCP are switched off. A guard at the top of `app/api/fhir.py`, `app/tools/cds_hooks.py` and `app/mcp_server.py` refuses the import; `app/tools/fhir_adapter.py` has no guard but is unused while they are off. They are not reworked for the interlock.
 
 ### What this does not prove
 
@@ -158,7 +168,7 @@ FHIR, CDS Hooks and MCP are switched off by a guard at the top of each module; t
 ### Known limits found while building it
 
 1. An interaction that DDInter lists only under one of the names with no RxNorm match is not found, so such a pair can read as "no interaction listed". The index file lists the unmatched names and every report counts them.
-2. DDInter gives many pairs the severity "Unknown"; such a row still flags. With this source almost every pair of common drugs has a row, so a released item is uncommon.
+2. DDInter gives many pairs the severity "Unknown"; such a row still flags. At the install of 2026-12-12, among forty common drugs (780 pairs), 688 pairs (88%) have a row, and 396 of those rows are at level "Unknown". A released item is therefore uncommon.
 3. The assembler checks that each receipt names the ingredient keys of the item it is attached to and that the lock kind matches, but it cannot tell whether an item's name and its keys belong together. Only lock code builds receipts and the model never writes them.
 4. When a recorded allergy is a single drug and the class source holds no class for that drug, the allergy check compares ingredients only. A different drug of the same family is then not flagged, and its line can read clear.
 5. An allergy entry with a note in brackets, such as "penicillin (anaphylaxis)", is not matched as written; the allergy check then reads not checked for every item that is not flagged.
@@ -306,7 +316,7 @@ medgemma_impact_challenge/
 │   │   ├── upgrade_benchmark.py       # Paired McNemar A/B vs MedGemma 1.5 4B (backend root)
 │   │   ├── tracks/                    # Experimental pipeline variants
 │   │   └── app/
-│   │       ├── main.py                # FastAPI entry point (mounts cases, fhir, cds-hooks, feedback, ws)
+│   │       ├── main.py                # FastAPI entry point (mounts health, cases, demo, feedback, ws)
 │   │       ├── mcp_server.py          # Model Context Protocol server (switched off)
 │   │       ├── config.py              # Settings
 │   │       ├── agent/orchestrator.py  # 7-step pipeline orchestrator
@@ -325,7 +335,7 @@ medgemma_impact_challenge/
 │   │       ├── agent/checks.py        # Runs every lock on the final text (early source checks for the model's context run in step 3)
 │   │       ├── agent/assembler.py     # Builds the report from lock outcomes; default-deny
 │   │       ├── data/clinical_guidelines.json  # 62 guidelines, 16 specialty labels
-│   │       └── api/                   # REST + WebSocket + FHIR/CDS-Hooks + feedback endpoints
+│   │       └── api/                   # REST + WebSocket + demo + feedback endpoints (FHIR and CDS Hooks switched off)
 │   └── frontend/                      # Next.js 14 + React 18 + TypeScript
 │       └── src/
 │           ├── components/            # PatientInput, AgentPipeline, CDSReport
@@ -444,14 +454,14 @@ python -m pytest tests/
 | `/api/cases/submit` | POST | Submit a patient case for analysis |
 | `/api/cases/{case_id}` | GET | Get case results (poll for completion) |
 | `/api/cases/` | GET | List all case IDs (developer-only — gated by `ADMIN_API_KEY`; disabled when unset) |
-| `/api/fhir/analyze` | POST | Analyze a FHIR bundle via the FHIR input adapter |
-| `/api/cds-hooks/services` | GET | CDS Hooks service discovery |
-| `/api/cds-hooks/cds-agent` | POST | CDS Hooks invocation |
+| `/api/fhir/analyze` | POST | Switched off, not mounted (see "Key interlock"). Analyzed a FHIR bundle via the FHIR input adapter |
+| `/api/cds-hooks/services` | GET | Switched off, not mounted (see "Key interlock"). CDS Hooks service discovery |
+| `/api/cds-hooks/cds-agent` | POST | Switched off, not mounted (see "Key interlock"). CDS Hooks invocation |
 | `/api/feedback` | POST | Submit user feedback (client IP is not stored) |
 | `/api/feedback` | GET | List feedback (developer-only — gated by `ADMIN_API_KEY`; disabled when unset) |
 | `/ws/agent` | WebSocket | Real-time pipeline step streaming |
 
-In addition to the REST/WebSocket API, the backend ships an **MCP server** (`app/mcp_server.py`) exposing the pipeline as Model Context Protocol tools, plus a **FHIR input adapter** (`app/tools/fhir_adapter.py`) and **CDS Hooks** integration (`app/tools/cds_hooks.py`).
+In addition to the REST/WebSocket API, the backend ships, switched off and not usable until brought under the interlock (see "Key interlock"), an **MCP server** (`app/mcp_server.py`) exposing the pipeline as Model Context Protocol tools, plus a **FHIR input adapter** (`app/tools/fhir_adapter.py`) and **CDS Hooks** integration (`app/tools/cds_hooks.py`).
 
 ### Submit a Case (REST)
 

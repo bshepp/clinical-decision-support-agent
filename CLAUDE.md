@@ -48,7 +48,7 @@ medgemma_impact_challenge/
 │   │   ├── models/schemas.py       <- Pydantic data models
 │   │   ├── mcp_server.py           <- Model Context Protocol server (switched off)
 │   │   ├── data/clinical_guidelines.json  <- 62 guidelines, 14 specialty groupings (16 raw labels)
-│   │   └── api/                    <- REST + WebSocket + FHIR/CDS-Hooks + feedback endpoints
+│   │   └── api/                    <- REST + WebSocket + demo + feedback endpoints (FHIR and CDS Hooks switched off)
 │   ├── tracks/                <- Experimental pipeline variants
 │   │   ├── shared/            <- Cross-track utilities
 │   │   ├── rag_variants/      <- Chunking & embedding experiments
