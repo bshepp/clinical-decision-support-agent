@@ -45,16 +45,21 @@ async def agent_websocket(websocket: WebSocket):
         data = json.loads(raw)
         case = CaseSubmission(**data)
 
-        # Send acknowledgment
+        # Send acknowledgment (there is a readiness check only when there is a warm-up)
+        warm = runtime.needs_warmup(case)
         await websocket.send_json({
             "type": "ack",
-            "message": "Case received. Checking model readiness...",
+            "message": "Case received. Checking model readiness..." if warm else "Case received.",
         })
 
-        orchestrator = runtime.build_orchestrator(case)
+        try:
+            orchestrator = runtime.build_orchestrator(case)
+        except ValueError as exc:
+            await websocket.send_json({"type": "error", "message": str(exc)})
+            return
 
         # ── Readiness gate: wait for MedGemma to be warm ──
-        if runtime.needs_warmup(case):
+        if warm:
             async def _send_warming(elapsed: float, message: str):
                 """Stream warm-up progress to client."""
                 try:

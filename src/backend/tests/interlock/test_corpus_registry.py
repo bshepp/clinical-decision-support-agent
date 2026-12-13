@@ -11,6 +11,7 @@ from app.interlock.sources import SourceUnavailable
 from app.sources.guidelines import GuidelineCorpus
 from app.sources.registry import Outage, load_sources, with_outage
 from app.tools.guideline_retrieval import excerpts_from_query_result
+from app.sources.table import TableDrugDirectory
 from tests.interlock.conftest import FIXTURES
 
 
@@ -83,3 +84,20 @@ async def test_outage_makes_that_source_unavailable_and_leaves_the_rest(sources,
         if inspect.isawaitable(result):
             await result
     assert broken.infos() == sources.infos()
+
+
+def test_a_directory_table_in_the_rxnav_folder_replaces_rxnav(tmp_path):
+    (tmp_path / "rxnav").mkdir()
+    shutil.copy(FIXTURES / "fixture_directory.json", tmp_path / "rxnav" / "directory.json")
+    s = load_sources(tmp_path, offline=True)
+    assert isinstance(s.directory, TableDrugDirectory)
+    assert s.directory.info.id == "fixture-directory"
+    assert s.scanner.vocabulary_size > 0
+    # with no meta.json beside it, offline mode would otherwise have given no directory at all
+    assert not (tmp_path / "rxnav" / "meta.json").exists()
+
+
+def test_a_directory_table_that_fails_to_load_is_not_silently_replaced_by_rxnav(tmp_path):
+    (tmp_path / "rxnav").mkdir()
+    (tmp_path / "rxnav" / "directory.json").write_text("{not json", encoding="utf-8")
+    assert load_sources(tmp_path, offline=True).directory is None

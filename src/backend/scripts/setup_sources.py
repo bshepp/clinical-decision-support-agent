@@ -25,7 +25,6 @@ from app.sources.ddinter_build import (ALL_CATEGORIES, DDINTER_URL, PUBLISHED_PA
                                        bare_name, build_index, match_name, read_category_file)
 from app.sources.rxnav import RxNavDirectory  # noqa: E402
 
-CASES_DIR = Path(__file__).resolve().parent.parent / "app" / "demo" / "cases"
 RETRIES = 4
 
 
@@ -75,43 +74,49 @@ async def _retry(make):
     raise last  # type: ignore[misc]
 
 
-def _case_terms() -> tuple[set[str], set[str]]:
-    """Drug names and allergies named in the demo cases (empty if the folder is not there)."""
-    drugs: set[str] = set()
-    allergies: set[str] = set()
-    if not CASES_DIR.is_dir():
-        return drugs, allergies
+async def _run_case(case, sources) -> list[str]:
+    """Run one bundled demo case through the real pipeline; returns the item names whose
+    lookups could not reach a source (empty when every lookup was answered)."""
+    from app.agent.orchestrator import Orchestrator
+    from app.demo.loader import ScriptedRetrieval
+    from app.interlock.types import Reason
+    from app.models.schemas import CaseSubmission
+    from app.services.scripted import ScriptedMedGemma
+    from app.sources.guidelines import GuidelineCorpus
 
-    def take(value, into: set[str]) -> None:
-        if isinstance(value, str):
-            into.add(value)
-        elif isinstance(value, dict):
-            if isinstance(value.get("name"), str):
-                into.add(value["name"])
-        elif isinstance(value, list):
-            for item in value:
-                take(item, into)
+    orchestrator = Orchestrator(model=ScriptedMedGemma(case.responses), sources=sources)
+    orchestrator.guideline_retrieval = ScriptedRetrieval(
+        GuidelineCorpus(), case.retrieved_guideline_ids)
+    submission = CaseSubmission(patient_text=case.patient_text)
+    async for _ in orchestrator.run(submission):
+        pass
+    report = orchestrator.get_result()
+    if report is None:
+        return [case.case_id]
+    c = report.checks
+    unreached = [i.as_written for i in c.held + c.released + c.current_medications + c.mentions
+                 if any(k.reason is Reason.SOURCE_ERROR for k in i.checks)]
+    return unreached
 
-    def walk(node) -> None:
-        if isinstance(node, dict):
-            for key, value in node.items():
-                lowered = str(key).lower()
-                if "allerg" in lowered:
-                    take(value, allergies)
-                elif "medication" in lowered or lowered in ("drug", "drugs", "meds"):
-                    take(value, drugs)
-                else:
-                    walk(value)
-        elif isinstance(node, list):
-            for item in node:
-                walk(item)
 
-    for case in sorted(CASES_DIR.glob("*.json")):
-        try:
-            walk(json.loads(case.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            continue
-    return drugs, allergies
+async def warm_demo_cases(sources_dir: Path) -> None:
+    """Run each bundled demo case once with the online directory, so that every name a run
+    looks up is cached and the cases then run offline. An unreached lookup is retried; the
+    cache keeps what already succeeded."""
+    from app.demo.loader import list_demo_cases
+    from app.sources.registry import load_sources
+
+    for case in list_demo_cases():
+        for attempt in range(RETRIES):
+            sources = load_sources(sources_dir, offline=False)
+            unreached = await _run_case(case, sources)
+            if not unreached:
+                break
+            await asyncio.sleep(2 * (attempt + 1))
+        else:
+            print(f"demo case {case.case_id}: lookups still unreached for {unreached}; rerun",
+                  file=sys.stderr)
+        print(f"cached the lookups of demo case {case.case_id}", flush=True)
 
 
 async def main(sources_dir: Path) -> int:
@@ -155,14 +160,9 @@ async def main(sources_dir: Path) -> int:
     index = build_index(files, key_of, atc, fetched_on=today, file_digests=digests)
     _atomic_write(ddinter / "index.json", json.dumps(index))
 
-    case_drugs, case_allergies = _case_terms()
-    for name in sorted(case_drugs | case_allergies):
-        resolved = await _retry(lambda: directory.resolve(name))
-        if resolved:
-            for key in resolved.keys:
-                await _retry(lambda: directory.drug_classes(key))
-    for target in sorted(case_allergies | set(ALLERGY_CLASS_ALIASES.values())):
+    for target in sorted(set(ALLERGY_CLASS_ALIASES.values())):
         await _retry(lambda: directory.resolve_class(target))
+    await warm_demo_cases(sources_dir)
 
     unresolved = sorted(name for ident, name in ident_name.items() if key_of[ident] is None)
     homes = sum(1 for d in index["drugs"].values() if d["home"])

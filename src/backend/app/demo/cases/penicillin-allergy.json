@@ -1,0 +1,54 @@
+{
+  "case_id": "penicillin-allergy",
+  "title": "A recorded penicillin allergy and a misspelt drug",
+  "patient_text": "34-year-old woman with two days of burning on urination and urinary frequency. No fever and no flank pain. Allergies: penicillin (anaphylaxis). She takes metformin 500 mg twice daily for type 2 diabetes.",
+  "retrieved_guideline_ids": ["id-002"],
+  "responses": {
+    "PatientProfile": {
+      "age": 34,
+      "gender": "female",
+      "chief_complaint": "Burning on urination and urinary frequency for two days",
+      "history_of_present_illness": "No fever and no flank pain.",
+      "past_medical_history": ["type 2 diabetes"],
+      "current_medications": [
+        {"name": "metformin", "dose": "500 mg twice daily"}
+      ],
+      "allergies": ["penicillin (anaphylaxis)"]
+    },
+    "ClinicalReasoningResult": {
+      "differential_diagnosis": [
+        {"diagnosis": "Uncomplicated cystitis", "likelihood": "high",
+         "reasoning": "Dysuria and frequency without fever or flank pain."}
+      ],
+      "recommended_workup": [
+        {"action": "Send a urine culture", "priority": "moderate",
+         "rationale": "Confirm the organism before choosing an antibiotic."}
+      ],
+      "reasoning_chain": "Symptoms fit an uncomplicated lower urinary tract infection.",
+      "medication_proposals": [
+        {"drug_name": "amoxicillin", "intent": "start", "rationale": "Treat the infection."},
+        {"drug_name": "metropolol", "intent": "start", "rationale": "Heart rate control."}
+      ]
+    },
+    "GapDetectionResult": {"summary": "", "gaps": []},
+    "SynthesisOpinion": {
+      "patient_summary": "34-year-old woman with symptoms of uncomplicated cystitis, a recorded penicillin allergy and type 2 diabetes on metformin.",
+      "differential_diagnosis": [
+        {"diagnosis": "Uncomplicated cystitis", "likelihood": "high",
+         "reasoning": "Dysuria and frequency without fever or flank pain."}
+      ],
+      "suggested_next_steps": [
+        {"action": "Send a urine culture", "priority": "moderate",
+         "rationale": "Confirm the organism before choosing an antibiotic."}
+      ],
+      "guideline_recommendations": ["Take a urine culture before starting antibiotics."],
+      "medication_proposals": [
+        {"drug_name": "amoxicillin", "intent": "start", "rationale": "Treat the infection."},
+        {"drug_name": "metropolol", "intent": "start", "rationale": "Heart rate control."}
+      ],
+      "quotes": [
+        {"guideline_id": "id-002", "quoted_text": "Obtain urine culture and blood cultures before antibiotics."}
+      ]
+    }
+  }
+}

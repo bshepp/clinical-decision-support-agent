@@ -14,7 +14,7 @@ from app.interlock.sources import (DrugDirectory, InteractionSource, QuoteSource
 from app.interlock.types import SourceInfo
 from app.sources.guidelines import GuidelineCorpus
 from app.sources.rxnav import RxNavDirectory
-from app.sources.table import TableInteractionSource
+from app.sources.table import TableDrugDirectory, TableInteractionSource
 
 
 class Outage(str, Enum):
@@ -60,7 +60,13 @@ def load_sources(data_dir: Optional[Path] = None, *,
             interactions = None
 
     directory: Optional[DrugDirectory] = None
-    if not (offline and not (root / "rxnav" / "meta.json").exists()):
+    table_directory = root / "rxnav" / "directory.json"
+    if table_directory.exists():      # a table in place of RxNav: used by tests
+        try:
+            directory = TableDrugDirectory(table_directory)
+        except SourceUnavailable:
+            directory = None
+    elif not (offline and not (root / "rxnav" / "meta.json").exists()):
         directory = RxNavDirectory(root / "rxnav", offline=offline)
 
     try:

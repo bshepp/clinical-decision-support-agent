@@ -45,7 +45,10 @@ async def submit_case(case: CaseSubmission):
     The agent pipeline runs asynchronously. Use the WebSocket endpoint
     or poll /api/cases/{case_id} for real-time updates.
     """
-    orchestrator = runtime.build_orchestrator(case)
+    try:
+        orchestrator = runtime.build_orchestrator(case)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # Full UUID — an unguessable capability token. Retrieval via GET /api/cases/{id}
     # requires possession of this id (the enumerable list endpoint is admin-gated),

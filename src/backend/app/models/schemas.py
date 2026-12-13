@@ -11,6 +11,8 @@ from enum import Enum
 from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator
 
+from app.sources.registry import Outage
+
 
 # ──────────────────────────────────────────────
 # Enums
@@ -324,6 +326,9 @@ class CaseSubmission(BaseModel):
     )
     include_drug_check: bool = Field(True, description="Run drug interaction check")
     include_guidelines: bool = Field(True, description="Retrieve relevant guidelines")
+    demo_case: Optional[str] = Field(None, description="Bundled demo case id (demo mode only)")
+    simulate_outage: Optional[Outage] = Field(
+        None, description="Simulate a source outage (demo mode only)")
 
 
 class CaseResponse(BaseModel):
