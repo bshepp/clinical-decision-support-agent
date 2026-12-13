@@ -13,7 +13,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, Optional, Type, TypeVar
+from dataclasses import dataclass
+from typing import Any, Generic, Optional, Type, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
@@ -22,6 +23,20 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
+
+
+@dataclass(frozen=True)
+class StructuredResult(Generic[T]):
+    """A parsed model answer plus what the service knows about how it got it."""
+    value: T
+    repaired: bool
+    finish_reason: Optional[str]
+    scripted: bool = False
+
+    @property
+    def may_be_incomplete(self) -> bool:
+        return self.repaired or self.finish_reason == "length"
+
 
 # Retry configuration for transient API errors (cold-start / 503)
 MAX_API_RETRIES = 3
@@ -67,6 +82,7 @@ class MedGemmaService:
         # Callers (e.g. synthesis) read these to caveat a possibly-incomplete result.
         self._last_finish_reason: Optional[str] = None
         self._last_was_repaired: bool = False
+        self._current_response_model: Optional[str] = None
 
     async def _get_client(self):
         """Lazy-initialize the API client."""
@@ -187,6 +203,21 @@ class MedGemmaService:
         max_tokens: int = 0,
         temperature: float = 0.2,
     ) -> T:
+        """Like generate_structured_detailed, but returns only the parsed model."""
+        return (
+            await self.generate_structured_detailed(
+                prompt, response_model, system_prompt, max_tokens, temperature
+            )
+        ).value
+
+    async def generate_structured_detailed(
+        self,
+        prompt: str,
+        response_model: Type[T],
+        system_prompt: Optional[str] = None,
+        max_tokens: int = 0,
+        temperature: float = 0.2,
+    ) -> StructuredResult[T]:
         """
         Generate a structured (Pydantic model) response from MedGemma.
 
@@ -201,8 +232,9 @@ class MedGemmaService:
             temperature: Sampling temperature
 
         Returns:
-            Parsed Pydantic model instance
+            StructuredResult with the parsed model and repair/truncation facts
         """
+        self._current_response_model = response_model.__name__
         schema = response_model.model_json_schema()
         structured_prompt = (
             f"{prompt}\n\n"
@@ -219,7 +251,12 @@ class MedGemmaService:
 
             # Try parsing as-is first.
             try:
-                return response_model.model_validate(json.loads(json_str))
+                value = response_model.model_validate(json.loads(json_str))
+                return StructuredResult(
+                    value=value, repaired=False,
+                    finish_reason=self._last_finish_reason,
+                    scripted=getattr(self, "is_scripted", False),
+                )
             except (json.JSONDecodeError, ValidationError) as e:
                 last_error = e
 
@@ -234,7 +271,11 @@ class MedGemmaService:
                         f"{response_model.__name__} parsed only after truncated-JSON "
                         f"repair (finish_reason={self._last_finish_reason}); may be incomplete."
                     )
-                    return result
+                    return StructuredResult(
+                        value=result, repaired=True,
+                        finish_reason=self._last_finish_reason,
+                        scripted=getattr(self, "is_scripted", False),
+                    )
                 except (json.JSONDecodeError, ValidationError) as e:
                     last_error = e
 

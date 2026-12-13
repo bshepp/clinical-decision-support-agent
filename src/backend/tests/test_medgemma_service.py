@@ -11,8 +11,13 @@ import types
 
 import pytest
 
-from app.models.schemas import CDSReport
+from pydantic import BaseModel
+
 from app.services.medgemma import MedGemmaService
+
+
+class _Summary(BaseModel):
+    patient_summary: str
 
 
 class _FakeChoice:
@@ -60,7 +65,7 @@ async def test_empty_choices_raises_valueerror():
 async def test_truncated_json_is_repaired_and_flagged():
     truncated = '{"patient_summary": "abc"'  # missing closing brace
     svc = _service_with(_FakeResponse(content=truncated, finish_reason="length"))
-    result = await svc.generate_structured("p", CDSReport)
+    result = await svc.generate_structured("p", _Summary)
     assert result.patient_summary == "abc"
     assert svc._last_was_repaired is True
     assert svc._last_finish_reason == "length"
@@ -68,6 +73,12 @@ async def test_truncated_json_is_repaired_and_flagged():
 
 async def test_clean_response_not_flagged_as_repaired():
     svc = _service_with(_FakeResponse(content='{"patient_summary": "ok"}', finish_reason="stop"))
-    result = await svc.generate_structured("p", CDSReport)
+    result = await svc.generate_structured("p", _Summary)
     assert result.patient_summary == "ok"
     assert svc._last_was_repaired is False
+
+
+async def test_detailed_result_reports_repair():
+    svc = _service_with(_FakeResponse(content='{"patient_summary": "abc"', finish_reason="length"))
+    r = await svc.generate_structured_detailed("p", _Summary)
+    assert (r.value.patient_summary, r.repaired, r.may_be_incomplete) == ("abc", True, True)

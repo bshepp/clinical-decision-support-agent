@@ -158,6 +158,30 @@ class RecommendedAction(BaseModel):
     rationale: str = Field("", description="Why this action is recommended")
 
 
+class MedicationIntent(str, Enum):
+    START = "start"
+    CONTINUE = "continue"
+    CHANGE = "change"
+    STOP = "stop"
+
+
+class MedicationProposal(BaseModel):
+    """A drug the model suggests acting on. Opinion only: no status or source fields."""
+    drug_name: str
+    intent: MedicationIntent
+    dose_text: Optional[str] = None
+    rationale: str = ""
+
+    @field_validator("intent", mode="before")
+    @classmethod
+    def _normalise_intent(cls, v):
+        # Anything that is not exactly one of the four words counts as START,
+        # the intent that every lock applies to.
+        raw = v.value if isinstance(v, MedicationIntent) else v
+        raw = raw.strip().lower() if isinstance(raw, str) else ""
+        return MedicationIntent(raw) if raw in {m.value for m in MedicationIntent} else MedicationIntent.START
+
+
 class ClinicalReasoningResult(BaseModel):
     """Output of the Clinical Reasoning Agent (MedGemma)."""
     differential_diagnosis: List[DiagnosisCandidate] = Field(
@@ -168,6 +192,9 @@ class ClinicalReasoningResult(BaseModel):
         default_factory=list, description="Recommended tests, referrals, treatments"
     )
     reasoning_chain: str = Field("", description="Full chain-of-thought reasoning")
+    medication_proposals: List[MedicationProposal] = Field(
+        default_factory=list, description="Drugs suggested to start, continue, change or stop"
+    )
 
 
 # ──────────────────────────────────────────────
@@ -260,6 +287,42 @@ class ConflictDetectionResult(BaseModel):
     summary: str = Field("", description="Brief summary of conflict analysis")
 
 
+class QuoteProposal(BaseModel):
+    """A guideline quote the model claims. Opinion only until a lock checks it."""
+    guideline_id: str
+    quoted_text: str
+
+
+class PossibleGap(BaseModel):
+    """A gap the model thinks it sees. Opinion only: no status or source fields."""
+    gap_type: ConflictType
+    severity: Severity
+    patient_data: str = ""
+    description: str = ""
+    suggested_resolution: Optional[str] = None
+    quote: Optional[QuoteProposal] = None
+
+    @field_validator("gap_type", "severity", mode="before")
+    @classmethod
+    def _lowercase(cls, v):
+        return v.lower() if isinstance(v, str) else v
+
+
+class GapDetectionResult(BaseModel):
+    gaps: List[PossibleGap] = Field(default_factory=list)
+    summary: str = ""
+
+
+class SynthesisOpinion(BaseModel):
+    """What the model may say in the final report. Opinion only."""
+    patient_summary: str
+    differential_diagnosis: List[DiagnosisCandidate] = Field(default_factory=list)
+    suggested_next_steps: List[RecommendedAction] = Field(default_factory=list)
+    guideline_recommendations: List[str] = Field(default_factory=list)
+    medication_proposals: List[MedicationProposal] = Field(default_factory=list)
+    quotes: List[QuoteProposal] = Field(default_factory=list)
+
+
 # ──────────────────────────────────────────────
 # Final CDS Report
 # ──────────────────────────────────────────────
@@ -302,6 +365,7 @@ class AgentStep(BaseModel):
     output_summary: Optional[str] = None
     duration_ms: Optional[int] = None
     error: Optional[str] = None
+    timed_out: bool = False
 
 
 class AgentState(BaseModel):
@@ -316,6 +380,7 @@ class AgentState(BaseModel):
     final_report: Optional[CDSReport] = None
     started_at: Optional[datetime] = None
     completed_at: Optional[datetime] = None
+    patient_list_reliable: bool = True
 
 
 # ──────────────────────────────────────────────

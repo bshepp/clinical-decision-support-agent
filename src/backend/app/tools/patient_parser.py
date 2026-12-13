@@ -8,6 +8,8 @@ Uses MedGemma for intelligent extraction.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from typing import Optional
 
 from app.config import settings
 from app.models.schemas import PatientProfile
@@ -39,13 +41,25 @@ Extract:
 - Any additional relevant notes"""
 
 
+@dataclass(frozen=True)
+class ParsedPatient:
+    """A profile plus whether it came from real structured parsing.
+
+    structured is False when the parser fell back to the raw text, so the
+    medication and allergy lists in the profile must not be trusted as complete.
+    """
+    profile: PatientProfile
+    structured: bool
+    may_be_incomplete: bool
+
+
 class PatientParserTool:
     """Parses raw patient text into a structured PatientProfile."""
 
-    def __init__(self):
-        self.medgemma = MedGemmaService()
+    def __init__(self, medgemma: Optional[MedGemmaService] = None):
+        self.medgemma = medgemma or MedGemmaService()
 
-    async def run(self, patient_text: str) -> PatientProfile:
+    async def run(self, patient_text: str) -> ParsedPatient:
         """
         Parse free-text patient description into structured profile.
 
@@ -53,18 +67,19 @@ class PatientParserTool:
             patient_text: Raw patient case description
 
         Returns:
-            Structured PatientProfile
+            ParsedPatient (profile, structured flag, truncation flag)
         """
         prompt = EXTRACTION_PROMPT.format(patient_text=patient_text)
 
         try:
-            profile = await self.medgemma.generate_structured(
+            detailed = await self.medgemma.generate_structured_detailed(
                 prompt=prompt,
                 response_model=PatientProfile,
                 system_prompt=SYSTEM_PROMPT,
                 temperature=0.1,  # Low temp for factual extraction
                 max_tokens=1500,
             )
+            profile = detailed.value
             if settings.privacy_mode:
                 logger.info("Parsed patient profile (content redacted — privacy mode)")
             else:
@@ -76,13 +91,17 @@ class PatientParserTool:
                     f"Parsed patient profile: cc='{cc_preview}…' "
                     f"({num_meds} meds, {num_allergies} allergies)"
                 )
-            return profile
+            return ParsedPatient(
+                profile=profile, structured=True,
+                may_be_incomplete=detailed.may_be_incomplete,
+            )
 
         except Exception as e:
             # Fallback: If any error occurs (API, parsing, etc.), do basic extraction
             logger.warning(f"Patient parsing failed ({type(e).__name__}: {e}), using basic extraction")
-            return PatientProfile(
+            fallback = PatientProfile(
                 chief_complaint=patient_text[:200],
                 history_of_present_illness=patient_text,
                 additional_notes=f"Auto-extracted from raw text (structured parsing failed: {type(e).__name__})",
             )
+            return ParsedPatient(profile=fallback, structured=False, may_be_incomplete=True)

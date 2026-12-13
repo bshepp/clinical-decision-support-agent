@@ -234,6 +234,7 @@ class Orchestrator:
             step.status = AgentStepStatus.COMPLETED
         except asyncio.TimeoutError:
             step.status = AgentStepStatus.FAILED
+            step.timed_out = True
             step.error = f"Step timed out after {settings.agent_step_timeout_seconds}s"
         except Exception as e:
             step.status = AgentStepStatus.FAILED
@@ -255,8 +256,10 @@ class Orchestrator:
 
     async def _step_parse(self, patient_text: str):
         """Step 1: Parse raw patient text into structured profile."""
-        profile = await self.patient_parser.run(patient_text)
+        parsed = await self.patient_parser.run(patient_text)
+        profile = parsed.profile
         self._state.patient_profile = profile
+        self._state.patient_list_reliable = parsed.structured
 
         step = self._get_step("parse")
         step.input_summary = patient_text[:100] + "..." if len(patient_text) > 100 else patient_text

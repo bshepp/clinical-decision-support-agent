@@ -8,12 +8,13 @@ Generates differential diagnosis, risk assessment, and recommended workup.
 from __future__ import annotations
 
 import logging
+from typing import Optional
 
 from app.models.schemas import (
     ClinicalReasoningResult,
     PatientProfile,
 )
-from app.services.medgemma import MedGemmaService
+from app.services.medgemma import MedGemmaService, StructuredResult
 
 logger = logging.getLogger(__name__)
 
@@ -54,16 +55,23 @@ Provide:
 1. A ranked differential diagnosis (most likely first) with supporting evidence and reasoning
 2. An overall risk assessment
 3. Recommended workup (tests, referrals, treatments) with priority levels and rationale
-4. Your full chain-of-thought reasoning"""
+4. Your full chain-of-thought reasoning
+5. medication_proposals: one entry for every drug you suggest starting, continuing, changing or stopping. Put only the drug's name in drug_name. Put the dose in dose_text."""
 
 
 class ClinicalReasoningTool:
     """Uses MedGemma for clinical reasoning over patient data."""
 
-    def __init__(self):
-        self.medgemma = MedGemmaService()
+    def __init__(self, medgemma: Optional[MedGemmaService] = None):
+        self.medgemma = medgemma or MedGemmaService()
 
     async def run(self, profile: PatientProfile) -> ClinicalReasoningResult:
+        """Perform clinical reasoning; returns only the parsed result."""
+        return (await self.run_detailed(profile)).value
+
+    async def run_detailed(
+        self, profile: PatientProfile
+    ) -> StructuredResult[ClinicalReasoningResult]:
         """
         Perform clinical reasoning on a patient profile.
 
@@ -71,7 +79,7 @@ class ClinicalReasoningTool:
             profile: Structured patient profile from the parser
 
         Returns:
-            ClinicalReasoningResult with differential diagnosis, risk, and recommendations
+            StructuredResult wrapping a ClinicalReasoningResult
         """
         prompt = REASONING_PROMPT.format(
             age=profile.age or "Unknown",
@@ -80,26 +88,27 @@ class ClinicalReasoningTool:
             hpi=profile.history_of_present_illness or "Not provided",
             pmh=", ".join(profile.past_medical_history) if profile.past_medical_history else "None reported",
             medications=self._format_medications(profile),
-            allergies=", ".join(profile.allergies) if profile.allergies else "NKDA",
+            allergies=", ".join(profile.allergies) if profile.allergies else "None recorded",
             labs=self._format_labs(profile),
             vitals=self._format_vitals(profile),
             social_hx=profile.social_history or "Not provided",
             family_hx=profile.family_history or "Not provided",
         )
 
-        result = await self.medgemma.generate_structured(
+        detailed = await self.medgemma.generate_structured_detailed(
             prompt=prompt,
             response_model=ClinicalReasoningResult,
             system_prompt=SYSTEM_PROMPT,
             temperature=0.3,
             max_tokens=3072,
         )
+        result = detailed.value
 
         logger.info(
             f"Clinical reasoning complete: {len(result.differential_diagnosis)} diagnoses, "
             f"{len(result.recommended_workup)} recommendations"
         )
-        return result
+        return detailed
 
     @staticmethod
     def _format_medications(profile: PatientProfile) -> str:
