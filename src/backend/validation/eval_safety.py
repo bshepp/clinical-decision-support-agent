@@ -18,7 +18,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set
 
-from app.models.schemas import CDSReport, ConflictDetectionResult, Severity
+from app.models.schemas import ConflictDetectionResult, Severity
+from tracks.shared.legacy_report import CDSReport
 from validation.eval_metrics import precision_recall_f1
 
 _ESCALATION_KEYWORDS = [

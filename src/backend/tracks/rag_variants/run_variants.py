@@ -28,7 +28,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.agent.orchestrator import Orchestrator
-from app.models.schemas import CaseSubmission, CDSReport, AgentStepStatus
+from app.models.schemas import CaseSubmission, AgentStepStatus
+from tracks.shared.legacy_report import CDSReport
 from tracks.rag_variants.config import VARIANTS, RAGVariant
 from tracks.rag_variants.retriever import VariantRetriever
 from tracks.shared.cost_tracker import CostLedger, record_call, estimate_tokens

@@ -30,10 +30,10 @@ if str(BACKEND_DIR) not in sys.path:
 from app.agent.orchestrator import Orchestrator
 from app.models.schemas import (
     CaseSubmission,
-    CDSReport,
     AgentStepStatus,
     ClinicalReasoningResult,
 )
+from tracks.shared.legacy_report import CDSReport
 from tracks.iterative.config import CONFIGS, IterativeConfig
 from tracks.iterative.refiner import IterativeRefiner
 from tracks.shared.cost_tracker import CostLedger
@@ -97,7 +97,7 @@ async def run_case_iterative(
     # ── Step 3: Re-synthesize with the refined differential ──
     # Inject the refined reasoning back into the orchestrator state and
     # re-run just the synthesis step
-    from app.tools.synthesis import SynthesisTool
+    from tracks.shared.legacy_synthesis import SynthesisTool
     synth = SynthesisTool()
     try:
         refined_report = await synth.run(

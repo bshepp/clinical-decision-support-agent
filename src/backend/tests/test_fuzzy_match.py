@@ -5,7 +5,7 @@ These pin down the fix for the accuracy-inflating substring bug: short targets
 like 'MI', 'No', 'A' must NOT match unrelated text via raw substring containment,
 while genuine whole-word / phrase matches must still be found.
 """
-from app.models.schemas import CDSReport
+from tracks.shared.legacy_report import CDSReport
 from validation.base import diagnosis_in_differential, fuzzy_match
 
 

@@ -2,7 +2,8 @@
 Synthesis citation-grounding: every source the report cites should correspond to
 a guideline that was actually retrieved. Ungrounded citations = fabrication.
 """
-from app.models.schemas import CDSReport, GuidelineExcerpt, GuidelineRetrievalResult
+from app.models.schemas import GuidelineExcerpt, GuidelineRetrievalResult
+from tracks.shared.legacy_report import CDSReport
 from validation import eval_synthesis_faithfulness as esf
 
 

@@ -30,11 +30,11 @@ if str(BACKEND_DIR) not in sys.path:
 from app.agent.orchestrator import Orchestrator
 from app.models.schemas import (
     CaseSubmission,
-    CDSReport,
     ClinicalReasoningResult,
     AgentState,
     AgentStepStatus,
 )
+from tracks.shared.legacy_report import CDSReport
 
 
 # ──────────────────────────────────────────────

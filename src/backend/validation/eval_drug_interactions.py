@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-from app.models.schemas import DrugInteractionResult
+from tracks.shared.legacy_report import DrugInteractionResult
 from validation.eval_metrics import precision_recall_f1
 
 

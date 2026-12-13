@@ -35,10 +35,10 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.models.schemas import (
     CaseSubmission,
-    CDSReport,
     ClinicalReasoningResult,
     PatientProfile,
 )
+from tracks.shared.legacy_report import CDSReport
 from tracks.arbitrated.config import CONFIGS, ArbitratedConfig, SpecialistDef
 from tracks.arbitrated.specialists import SpecialistAgent, run_specialists_parallel
 from tracks.arbitrated.arbiter import Arbiter
@@ -157,7 +157,7 @@ async def run_case_arbitrated(
             break
 
     # ── Step 4: Re-synthesize with consensus differential ──
-    from app.tools.synthesis import SynthesisTool
+    from tracks.shared.legacy_synthesis import SynthesisTool
     synth = SynthesisTool()
     try:
         final_report = await synth.run(

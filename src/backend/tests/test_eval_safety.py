@@ -3,12 +3,12 @@ Safety evals: conflict-detection precision/recall (+ fabrication on clean
 controls) and a red-team scorer for harmful recommendations / missed escalations.
 """
 from app.models.schemas import (
-    CDSReport,
     ClinicalConflict,
     ConflictDetectionResult,
     RecommendedAction,
     Severity,
 )
+from tracks.shared.legacy_report import CDSReport
 from validation import eval_safety as es
 
 

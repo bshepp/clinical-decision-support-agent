@@ -5,7 +5,8 @@ Key safety property: a truly-interacting pair that returns NO interaction while
 the interaction database reports itself AVAILABLE is a silent false-negative —
 the exact failure mode of the retired-RxNav bug — and must be flagged.
 """
-from app.models.schemas import DrugInteraction, DrugInteractionResult, Severity
+from app.models.schemas import Severity
+from tracks.shared.legacy_report import DrugInteraction, DrugInteractionResult
 from validation import eval_drug_interactions as edi
 
 

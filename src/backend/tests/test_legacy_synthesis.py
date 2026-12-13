@@ -3,8 +3,10 @@ Synthesis must surface a drug-interaction-screening-unavailable caveat
 deterministically, regardless of whether the model echoes it — otherwise the
 dead-DDI-API false-negative would reach the clinician as a clean report.
 """
-from app.models.schemas import CDSReport, DrugInteractionResult
-from app.tools.synthesis import SynthesisTool
+from pathlib import Path
+
+from tracks.shared.legacy_report import CDSReport, DrugInteractionResult
+from tracks.shared.legacy_synthesis import SynthesisTool
 
 
 async def test_synthesis_adds_caveat_when_interaction_db_unavailable():
@@ -73,3 +75,9 @@ async def test_synthesis_flags_incomplete_when_response_truncated():
     )
 
     assert any("incomplete" in c.lower() for c in report.caveats)
+
+
+def test_nothing_under_app_imports_the_frozen_copy():
+    for path in (Path(__file__).resolve().parents[1] / "app").rglob("*.py"):
+        assert "legacy_report" not in path.read_text(encoding="utf-8"), path
+        assert "legacy_synthesis" not in path.read_text(encoding="utf-8"), path

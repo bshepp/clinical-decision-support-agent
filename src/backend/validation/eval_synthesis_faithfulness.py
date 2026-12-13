@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from app.models.schemas import CDSReport, GuidelineRetrievalResult
+from app.models.schemas import GuidelineRetrievalResult
+from tracks.shared.legacy_report import CDSReport
 from validation.base import _content_tokens, normalize_text
 
 _MIN_TITLE_TOKEN_RECALL = 0.5
