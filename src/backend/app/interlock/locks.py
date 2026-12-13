@@ -10,7 +10,7 @@ from datetime import datetime
 from itertools import product
 from typing import Mapping, Optional, Sequence
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.interlock.scan import ALLERGY_CLASS_ALIASES, is_no_allergy_placeholder
 from app.interlock.sources import (
@@ -29,6 +29,12 @@ class CheckedDrug(BaseModel):
     as_written: str
     resolved: Optional[ResolvedDrug]
     unresolved_reason: Optional[Reason]
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "CheckedDrug":
+        if (self.resolved is None) == (self.unresolved_reason is None):
+            raise ValueError("exactly one of resolved and unresolved_reason must be set")
+        return self
 
 
 class Allergen(BaseModel):
@@ -175,7 +181,7 @@ def _interaction(
     subject_drug = subject.resolved
     subject_keys = set(subject_drug.keys)
     remaining = [o for o in others
-                 if not (o.resolved is not None and subject_keys & set(o.resolved.keys))]
+                 if o.resolved is None or set(o.resolved.keys) - subject_keys]
     if not remaining:
         return not_checked(lock, Reason.NOTHING_TO_COMPARE)
 
@@ -198,9 +204,10 @@ def _interaction(
             any_unresolved = True
             unchecked.append(other.item_id)
             continue
-        other_names = dict(zip(other.resolved.keys, other.resolved.names))
+        other_names = {k: n for k, n in zip(other.resolved.keys, other.resolved.names)
+                       if k not in subject_keys}
         fully = True
-        for sk, ok in product(subject_drug.keys, other.resolved.keys):
+        for sk, ok in product(subject_drug.keys, other_names):
             if not (source.knows(sk) and source.knows(ok)):
                 fully = False
                 if not source.knows(ok):
@@ -246,7 +253,8 @@ def _interaction(
     if uncovered_pair is not None:
         return stop(Reason.PAIR_NOT_COVERED, pair=uncovered_pair)
 
-    names = _dedupe([n for o in remaining if o.resolved for n in o.resolved.names])
+    names = _dedupe([n for o in remaining if o.resolved
+                     for k, n in zip(o.resolved.keys, o.resolved.names) if k not in subject_keys])
     text = reason_text(Reason.NO_INTERACTION_LISTED, others=", ".join(names))
     receipt = _receipt(source.info, "interaction pairs asked: " + "; ".join(pairs), text,
                        digest_of({"pairs": pairs, "rows": []}), now)
@@ -383,6 +391,25 @@ def normalise_quote(text: str) -> str:
     return " ".join(text.translate(_QUOTE_MAP).split()).casefold()
 
 
+_OPENERS = frozenset("([\"'")
+_CLOSERS = frozenset(".,;:!?)]\"'")
+
+
+def _whole_word_occurrence(needle: str, haystack: str) -> bool:
+    """True if some occurrence of needle starts at a word start and ends at a word end."""
+    if not needle:
+        return False
+    start = haystack.find(needle)
+    while start != -1:
+        end = start + len(needle)
+        before_ok = start == 0 or haystack[start - 1].isspace() or haystack[start - 1] in _OPENERS
+        after_ok = end == len(haystack) or haystack[end].isspace() or haystack[end] in _CLOSERS
+        if before_ok and after_ok:
+            return True
+        start = haystack.find(needle, start + 1)
+    return False
+
+
 def quote_lock(
     cited_id: str,
     quoted_text: str,
@@ -416,7 +443,7 @@ def _quote(
         return not_checked(lock, Reason.ENTRY_NOT_FOUND)
     digest = digest_of(entry.text)
     query = f"quote lookup in entry {entry.id}"
-    if normalise_quote(quoted_text) in normalise_quote(entry.text):
+    if _whole_word_occurrence(normalise_quote(quoted_text), normalise_quote(entry.text)):
         text = reason_text(Reason.QUOTE_MATCHES, entry_id=entry.id)
         receipt = _receipt(corpus.info, query, text, digest, now)
         return LockResult(lock=lock, outcome=Outcome.CLEAR, reason=Reason.QUOTE_MATCHES,

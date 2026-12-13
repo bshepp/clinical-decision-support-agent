@@ -40,6 +40,7 @@ async def test_I1_details(directory, interactions):
     assert r.receipts[0].source_id == "fixture-interactions"
     assert r.text == "no interaction listed with brantol"
     assert r.compared_item_ids == ["o1"]
+    assert (r.receipts[0].source_version, r.receipts[0].looked_up_at) == ("1", NOW)
 
 
 async def test_I2_details(directory, interactions):
@@ -127,3 +128,40 @@ async def test_result_text_never_carries_as_written(directory, interactions):
                     unresolved_reason=None)
     r = interaction_lock(s, [o], interactions, list_reliable=True, enabled=True, now=NOW)
     assert "SECRET" not in r.model_dump_json()
+
+
+async def test_I17_combination_containing_subject_still_compares_other_ingredient(directory, interactions):
+    r = await run(directory, interactions, "tessaline", ["Tessaduo"])
+    assert r.outcome is F
+    assert r.findings[0].other_name == "mivarex"
+    assert r.compared_item_ids == ["o1"]
+
+
+async def test_I18_shared_ingredient_set_aside_rest_compared(directory, interactions):
+    r = await run(directory, interactions, "mivarex", ["Duobrant"])
+    assert r.outcome is C
+    assert r.text == "no interaction listed with brantol"
+    assert r.compared_item_ids == ["o1"]
+
+
+async def test_I17b_zorvane_vs_zorvane_quellimab_combination_is_not_clear(directory, interactions):
+    from app.interlock.locks import CheckedDrug
+    from app.interlock.sources import ResolvedDrug
+    s = await checked(directory, "s", "zorvane")
+    combo = CheckedDrug(item_id="o1", as_written="x", unresolved_reason=None,
+                        resolved=ResolvedDrug(keys=("k1", "k2"), names=("zorvane", "quellimab")))
+    b = await checked(directory, "o2", "brantol")
+    r = interaction_lock(s, [combo, b], interactions, list_reliable=True, enabled=True, now=NOW)
+    assert r.outcome is F and r.findings[0].other_name == "quellimab"
+
+
+async def test_illegal_states_cannot_be_built():
+    from pydantic import ValidationError
+    from app.interlock.sources import ResolvedDrug
+    for keys, names in [((), ()), (("k1",), ())]:
+        with pytest.raises(ValidationError):
+            ResolvedDrug(keys=keys, names=names)
+    ok = ResolvedDrug(keys=("k1",), names=("zorvane",))
+    for kw in [{}, {"resolved": ok, "unresolved_reason": Reason.NAME_NOT_RECOGNISED}]:
+        with pytest.raises(ValidationError):
+            CheckedDrug(item_id="x", as_written="x", **{"resolved": None, "unresolved_reason": None, **kw})

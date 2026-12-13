@@ -1,10 +1,15 @@
 """Shared fixtures for the interlock proof suite."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any, Optional
 
 import pytest
 
+from app.interlock.locks import CheckedDrug, resolve_drug
+from app.interlock.sources import GuidelineEntry
+from app.interlock.types import SourceInfo
 from app.sources.table import TableDrugDirectory, TableInteractionSource
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -21,32 +26,31 @@ def interactions() -> TableInteractionSource:
 
 
 # ---- shared helpers for the lock tests -------------------------------------
-from datetime import datetime, timezone  # noqa: E402
-from typing import Any, Optional  # noqa: E402
-
-from app.interlock.sources import GuidelineEntry  # noqa: E402
-from app.interlock.types import SourceInfo  # noqa: E402
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
-async def checked(directory, item_id: str, name: str):
-    from app.interlock.locks import resolve_drug
+async def checked(directory, item_id: str, name: str) -> CheckedDrug:
     return await resolve_drug(item_id, name, directory)
 
 
 class StubCorpus:
     info = SourceInfo(id="fixture-corpus", version="1", licence="invented for tests",
-                      standing="test fixture: one invented guideline entry")
+                      standing="test fixture: invented guideline entries")
 
     def __init__(self) -> None:
-        self._entry = GuidelineEntry(
-            id="g1", title="Fixture Guideline", source="Fixture Society",
-            text="Target BP <130/80 for most adults. Use a thiazide — or an ACE inhibitor — first line.",
-        )
+        entries = [
+            GuidelineEntry(
+                id="g1", title="Fixture Guideline", source="Fixture Society",
+                text="Target BP <130/80 for most adults. Use a thiazide \u2014 or an ACE inhibitor \u2014 first line."),
+            GuidelineEntry(
+                id="g2", title="Fixture Guideline Two", source="Fixture Society",
+                text="Contraindicated in non-pregnant adults with untreated hypertension."),
+        ]
+        self._entries = {e.id: e for e in entries}
 
     def get(self, entry_id: str) -> Optional[GuidelineEntry]:
-        return self._entry if entry_id == self._entry.id else None
+        return self._entries.get(entry_id)
 
 
 class FaultySource:

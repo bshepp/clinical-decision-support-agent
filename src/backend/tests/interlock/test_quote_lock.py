@@ -19,6 +19,11 @@ ROWS = [
     ("Q5", "g1", "Target BP <140/90 for most adults.", F, Reason.QUOTE_NOT_IN_ENTRY),
     ("Q6", "g1", "Target BP ... first line for most adults", F, Reason.QUOTE_NOT_IN_ENTRY),
     ("Q7", "g1", "Target BP <130/80", N, Reason.QUOTE_TOO_SHORT),
+    ("Q11", "g1", "arget BP <130/80 for most adults.", F, Reason.QUOTE_NOT_IN_ENTRY),
+    ("Q12", "g1", "Target BP <130/80 for most adult", F, Reason.QUOTE_NOT_IN_ENTRY),
+    ("Q13", "g2", "indicated in non-pregnant adults with untreated hypertension.", F, Reason.QUOTE_NOT_IN_ENTRY),
+    ("Q14", "g2", "pregnant adults with untreated hypertension.", F, Reason.QUOTE_NOT_IN_ENTRY),
+    ("Q15", "g2", "Contraindicated in non-pregnant adults with untreated hypertension", C, Reason.QUOTE_MATCHES),
     ("Q8", "nope", "Target BP <130/80 for most adults.", N, Reason.ENTRY_NOT_FOUND),
 ]
 
@@ -92,8 +97,11 @@ def test_interlock_package_stands_alone():
             mods = []
             if isinstance(node, ast.Import):
                 mods = [a.name for a in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                mods = [node.module]
+            elif isinstance(node, ast.ImportFrom):
+                if node.level > 1:
+                    offenders.append(f"{path}: relative import above the package")
+                if node.level == 0 and node.module:
+                    mods = [node.module]
             for m in mods:
                 if (m == "app" or m.startswith("app.")) and not (m == "app.interlock" or m.startswith("app.interlock.")):
                     offenders.append(f"{path}: {m}")

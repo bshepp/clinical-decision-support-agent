@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional, Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.interlock.types import SourceInfo
 
@@ -17,6 +17,14 @@ class ResolvedDrug(BaseModel):
 
     keys: tuple[str, ...]
     names: tuple[str, ...]
+
+    @model_validator(mode="after")
+    def _non_empty_and_parallel(self) -> "ResolvedDrug":
+        if not self.keys:
+            raise ValueError("a resolved drug needs at least one key")
+        if len(self.names) != len(self.keys):
+            raise ValueError("a resolved drug needs one name per key")
+        return self
 
 
 class ClassRef(BaseModel):
