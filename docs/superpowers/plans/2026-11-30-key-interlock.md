@@ -1565,6 +1565,10 @@ async def test_no_failure_combination_breaks_the_interlock(sources, monkeypatch,
         assert report.checks.released == []
 ```
 
+The test also proves each failure really happened, so a failure that was never injected cannot pass: after the run it calls `_assert_injected(orch, step_id, mode, failing)` for every named step. For `drugs`, `guidelines`, `conflicts`, `synthesize` and `final_checks` the step's status is `FAILED`, and `timed_out` is true in timeout mode. For `parse` the step completes and `orch.state.patient_list_reliable is False`: an answer that is not JSON is the parse failure the pipeline survives, and it is the same in both modes. One exception, written out in the test: when `guidelines` also fails, the gap step makes no model call, so `conflicts` completes with no gaps.
+
+A parse step that fails outright ends the run with no report. `test_a_parse_step_that_times_out_yields_no_report` covers it: the parse response sleeps past the step timeout; the report is None, the parse step is `FAILED` with `timed_out`, and every later step is `SKIPPED`.
+
 `_run_with_failures` breaks each named step this way, and sets `settings.agent_step_timeout_seconds` to 0.2 for `mode == "timeout"`: `parse`, `conflicts`, `synthesize` through the script (`"not json"` for parse, `{"raise": ...}` or `{"sleep": 1, "then": ...}` for the other two); `guidelines` through `StubRetrieval(error=...)` or a sleeping retrieval; `drugs` and `final_checks` by patching `app.agent.orchestrator.run_checks` to raise or sleep on its first or second call.
 
 `test_fault_matrix.py`. Pipeline-level: one parametrised test per row, each asserting that the named item is never released and carries the stated reason, then `assert_interlock_invariants`.
