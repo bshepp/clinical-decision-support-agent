@@ -1,22 +1,3 @@
----
-title: Clinical Decision Support Agent — Powered by MedGemma
-emoji: 🏥
-colorFrom: blue
-colorTo: green
-sdk: docker
-app_port: 7860
-fullWidth: true
-tags:
-  - medgemma
-  - medical-ai
-  - clinical-decision-support
-  - healthcare
-  - agentic
-  - rag
-  - google
-  - hai-def
----
-
 # Clinical Decision Support Agent
 
 > An agentic clinical decision support system powered by MedGemma 27B that parses patient cases, generates differential diagnoses, retrieves clinical guidelines, detects care gaps, and then runs every proposed medication through lookups in reference data, in ordinary code, before the report is assembled — all in real time.

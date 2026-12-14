@@ -1,0 +1,22 @@
+# Settings block for the Hugging Face Space (the `space` git remote).
+# The Space reads it from the first lines of the root README.md. It is kept here,
+# not in the README, because GitHub draws it as a table above the title.
+# Before pushing to the Space, put the lines below back at the very top of README.md.
+---
+title: Clinical Decision Support Agent — Powered by MedGemma
+emoji: 🏥
+colorFrom: blue
+colorTo: green
+sdk: docker
+app_port: 7860
+fullWidth: true
+tags:
+  - medgemma
+  - medical-ai
+  - clinical-decision-support
+  - healthcare
+  - agentic
+  - rag
+  - google
+  - hai-def
+---
