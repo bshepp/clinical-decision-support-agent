@@ -1,30 +1,36 @@
 # MedGemma CDS Agent - Backend Dependencies
-# Python 3.10+
+# Python 3.13
+#
+# This is the one list of backend packages. The Dockerfile installs from this
+# file, so a version changed here is the version the deployed image gets.
 
 # Web Framework
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
-websockets==12.0
+fastapi==0.169.0
+uvicorn[standard]==0.58.0
+websockets==17.4
 
 # Configuration
-pydantic-settings==2.5.2
-python-dotenv==1.0.1
+pydantic-settings==2.16.4
+python-dotenv==1.2.5
 
-# MedGemma / LLM
-openai==1.51.0
-transformers==4.45.0
-torch==2.4.1
-accelerate==0.34.2
+# MedGemma / LLM (OpenAI-compatible endpoint)
+openai==3.76.1
 
 # HTTP Client
-httpx==0.27.2
+httpx==0.29.0
 
 # RAG / Vector Store
-chromadb==0.5.7
-sentence-transformers==3.1.1
+chromadb==1.5.9
+sentence-transformers==6.3.0
+# Nothing in this repo imports the next two; sentence-transformers needs them.
+# They are pinned so the installed versions are fixed and security alerts cover them.
+transformers==5.27.1
+torch==2.16.0
 
-# MCP (Model Context Protocol)
-mcp>=1.0.0
+# MCP (Model Context Protocol). The MCP server is switched off
+# (app/mcp_server.py refuses to import), so its package is not installed.
+# Put this line back if the server is switched on again.
+# mcp>=1.0.0
 
 # Utilities
-python-multipart==0.0.10
+python-multipart==0.0.37
