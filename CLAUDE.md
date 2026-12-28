@@ -63,7 +63,7 @@ medgemma_impact_challenge/
 │   ├── upgrade_benchmark.py   <- Paired McNemar A/B (baseline vs MedGemma 1.5 4B, backend root)
 │   └── tests/                 <- pytest offline unit tests
 │       └── interlock/         <- proof suite: lying model, broken sources, fault matrix
-└── src/frontend/              <- Next.js 14 + React 18 + TypeScript
+└── src/frontend/              <- Next.js 16 + React 19 + TypeScript
     └── src/
         ├── components/        <- PatientInput, AgentPipeline, CDSReport
         └── hooks/             <- WebSocket state management

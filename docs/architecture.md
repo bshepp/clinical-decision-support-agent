@@ -21,14 +21,14 @@ structured clinical decision support report — all in seconds.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    FRONTEND (Next.js 14 + React)                │
+│                    FRONTEND (Next.js 16 + React)                │
 │  PatientInput.tsx  │  AgentPipeline.tsx  │  CDSReport.tsx       │
 │  3 sample cases    │  Real-time step viz │  Full report render  │
 └──────────────────────────┬──────────────────────────────────────┘
                            │ REST API (port 3000 → proxy)
                            │ WebSocket (direct to backend)
 ┌──────────────────────────▼──────────────────────────────────────┐
-│                  BACKEND (FastAPI + Python 3.10)                 │
+│                  BACKEND (FastAPI + Python 3.13)                 │
 │  Port 8000 (default) / 8002 (dev)                               │
 │                                                                  │
 │  ┌────────────────────────────────────────────────────────────────────┐  │
@@ -196,8 +196,8 @@ All pipeline data is strongly typed via Pydantic models in `schemas.py` (~280 li
 
 ### Technology
 
-- **Framework:** Next.js 14 (App Router)
-- **UI:** React 18 + TypeScript + Tailwind CSS
+- **Framework:** Next.js 16 (App Router)
+- **UI:** React 19 + TypeScript + Tailwind CSS
 - **State:** React hooks + WebSocket for real-time updates
 
 ### Components
