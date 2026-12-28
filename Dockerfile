@@ -1,5 +1,5 @@
 # ── Stage 1: Build the Next.js frontend ──────────────────────────
-FROM node:20-slim AS frontend-build
+FROM node:24-slim AS frontend-build
 
 WORKDIR /app/frontend
 COPY src/frontend/package.json src/frontend/package-lock.json* ./
@@ -17,13 +17,13 @@ RUN NODE_OPTIONS=--max-old-space-size=1536 npm run build
 
 
 # ── Stage 2: Production image ────────────────────────────────────
-FROM python:3.10-slim
+FROM python:3.13-slim
 
 # System deps: nginx + node (for Next.js standalone server)
 RUN apt-get update && apt-get install -y --no-install-recommends \
         nginx \
         curl \
-        && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+        && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
         && apt-get install -y --no-install-recommends nodejs \
         && rm -rf /var/lib/apt/lists/*
 
@@ -31,18 +31,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app/backend
 COPY src/backend/requirements.txt ./
 
-# Install Python deps (skip torch/transformers — we use API mode only)
+# Install Python deps from the one pinned list (requirements.txt), so the image
+# gets the versions the tests run on. The extra index supplies the CPU-only build
+# of torch: this image has no GPU and reaches the model over the API.
 RUN pip install --no-cache-dir \
-        fastapi==0.115.0 \
-        "uvicorn[standard]==0.30.6" \
-        websockets==12.0 \
-        pydantic-settings==2.5.2 \
-        python-dotenv==1.0.1 \
-        openai==1.51.0 \
-        httpx==0.27.2 \
-        chromadb==0.5.7 \
-        sentence-transformers==3.1.1 \
-        python-multipart==0.0.10
+        --extra-index-url https://download.pytorch.org/whl/cpu \
+        -r requirements.txt
 
 # Copy backend source (ChromaDB will auto-build from app/data/clinical_guidelines.json on first run)
 COPY src/backend/app/ ./app/
