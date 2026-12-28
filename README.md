@@ -32,12 +32,12 @@ All seven steps stream to the frontend in real time via WebSocket — the clinic
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
-│                    FRONTEND (Next.js 14 + React)                    │
+│                    FRONTEND (Next.js 16 + React)                    │
 │  Patient Case Input  │  Agent Activity Feed  │  CDS Report View     │
 └──────────────────────────┬──────────────────────────────────────────┘
                            │ REST API + WebSocket
 ┌──────────────────────────▼────────────────────────────────────────── ┐
-│                     BACKEND (FastAPI + Python 3.10)                  │
+│                     BACKEND (FastAPI + Python 3.13)                  │
 │                                                                      │
 │  ┌─────────────────────────────────────────────────────────────────┐ │
 │  │                ORCHESTRATOR (7-Step Pipeline)                   │ │
@@ -322,7 +322,7 @@ medgemma_impact_challenge/
 │   │       ├── agent/assembler.py     # Builds the report from lock outcomes; default-deny
 │   │       ├── data/clinical_guidelines.json  # 62 guidelines, 16 specialty labels
 │   │       └── api/                   # REST + WebSocket + demo + feedback endpoints (FHIR and CDS Hooks switched off)
-│   └── frontend/                      # Next.js 14 + React 18 + TypeScript
+│   └── frontend/                      # Next.js 16 + React 19 + TypeScript
 │       └── src/
 │           ├── components/            # PatientInput, AgentPipeline, CDSReport
 │           └── hooks/                 # WebSocket state management
@@ -335,8 +335,8 @@ medgemma_impact_challenge/
 
 ### Prerequisites
 
-- **Python 3.10+** (tested with Python 3.10)
-- **Node.js 18+** (tested with Node.js 18)
+- **Python 3.13** (the version the pinned packages are tested with, and the one the Docker image uses)
+- **Node.js 20.9+** (Next.js 16 needs it; tested with Node.js 22, and the Docker image uses Node.js 24)
 - **API Key:** HuggingFace API token (for MedGemma endpoint) or Google AI Studio API key
 
 ### Backend Setup
@@ -422,7 +422,7 @@ python -m pytest tests/
 
 | Layer | Technology | Purpose |
 |-------|-----------|---------|
-| Frontend | Next.js 14, React 18, TypeScript, Tailwind CSS | Patient input, pipeline visualization, report display |
+| Frontend | Next.js 16, React 19, TypeScript, Tailwind CSS | Patient input, pipeline visualization, report display |
 | API | FastAPI, WebSocket, Pydantic v2 | REST endpoints + real-time streaming |
 | LLM | MedGemma 27B Text IT (via HuggingFace Dedicated Endpoint) | Clinical reasoning + synthesis |
 | RAG | ChromaDB, sentence-transformers (all-MiniLM-L6-v2) | Clinical guideline retrieval |
