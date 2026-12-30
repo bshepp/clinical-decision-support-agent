@@ -35,7 +35,7 @@ medgemma_impact_challenge/
 │   │   ├── agent/checks.py         <- Runs every lock on the final text
 │   │   ├── agent/assembler.py      <- Builds the report from lock outcomes (default-deny)
 │   │   ├── interlock/              <- Lock types, fixed wording, text scan, the locks
-│   │   ├── sources/                <- DDInter table, RxNav directory, guideline corpus, registry
+│   │   ├── sources/                <- DDInter table, RxNav directory, guideline corpus, registry, archive (hosted install)
 │   │   ├── services/medgemma.py    <- LLM service (OpenAI-compatible)
 │   │   ├── tools/                  <- pipeline tools
 │   │   │   ├── patient_parser.py        Step 1: Free-text -> structured data

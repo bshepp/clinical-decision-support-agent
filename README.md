@@ -106,6 +106,24 @@ The sources are loaded once per server process, so a server started before the s
 
 DDInter data is licensed for non-commercial use only. It is downloaded at setup and never committed; `src/backend/data/sources/` is git-ignored.
 
+The Docker image holds no sources either: the image of a public deployment is treated as public. A hosted copy of the demo fetches them when it starts, as one archive kept somewhere private:
+
+```bash
+# On the machine that ran the setup, from src/backend: pack the interaction index and the
+# RxNav folder into one file. It prints the sha256. Upload the file to a private place.
+venv/Scripts/python.exe -m app.sources.archive pack sources.tar.gz
+```
+
+The container then needs three settings. With none of them set it fetches nothing.
+
+| Setting | What it is |
+|---------|------------|
+| `SOURCES_ARCHIVE_URL` | The https address of the uploaded archive |
+| `SOURCES_ARCHIVE_SHA256` | The sha256 that `pack` printed. An archive with any other sha256 is not installed |
+| `SOURCES_ARCHIVE_TOKEN` | A read token for that address, kept as a secret. It is sent only to the host in the address |
+
+`space/start.sh` runs `python -m app.sources.archive install` before the backend starts. If the download or the check fails, nothing is installed, the start-up log says why, and every medication check reads "not checked".
+
 The demo in the browser, with no network and no model endpoint (commands for Git Bash; the PowerShell form is given beside each):
 
 ```bash
@@ -309,7 +327,7 @@ medgemma_impact_challenge/
 │   │       ├── services/medgemma.py   # LLM service (OpenAI-compatible)
 │   │       ├── models/schemas.py      # Pydantic data models
 │   │       ├── interlock/             # Lock types, fixed wording, text scan, the locks (no imports from the rest of app/)
-│   │       ├── sources/               # DDInter table, RxNav directory, guideline corpus, source registry
+│   │       ├── sources/               # DDInter table, RxNav directory, guideline corpus, source registry, archive for a hosted install
 │   │       ├── tools/
 │   │       │   ├── patient_parser.py       # Step 1: Free-text → structured data
 │   │       │   ├── clinical_reasoning.py   # Step 2: Differential diagnosis
