@@ -61,6 +61,13 @@ class Settings(BaseSettings):
     sources_dir: str = "./data/sources"
     sources_offline: bool = False
     demo_mode: bool = False
+    # Hosted demo only: one archive of the installed sources, fetched at start-up by
+    # `python -m app.sources.archive install` (see that module). With no address set,
+    # nothing is fetched. The archive is installed only if its sha256 matches. The token
+    # is a secret: it is never logged and is sent only to the host in the address.
+    sources_archive_url: str = ""
+    sources_archive_sha256: str = ""
+    sources_archive_token: str = ""
 
     # RAG
     chroma_persist_dir: str = "./data/chroma"

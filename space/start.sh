@@ -3,6 +3,15 @@ set -e
 
 echo "=== CDS Agent — Starting services ==="
 
+# ── 0. Reference sources (DDInter index, RxNav cache) ───────────
+# They are not in the image. If SOURCES_ARCHIVE_URL is set, one archive is fetched,
+# checked against SOURCES_ARCHIVE_SHA256 and unpacked before the backend starts.
+# A failure never stops the start-up: the app then reports every check as "not checked".
+echo "[0/3] Reference sources ..."
+cd /app/backend
+python -m app.sources.archive install \
+    || echo "[0/3] Sources were not installed; medication checks will read 'not checked'."
+
 # ── 1. Start FastAPI backend ────────────────────────────────────
 echo "[1/3] Starting FastAPI backend on :8002 ..."
 cd /app/backend
