@@ -1,0 +1,60 @@
+# Dependabot: scheduled update pull requests. This is on top of the security alerts
+# and the automatic security-fix pull requests, which are switched on in the
+# repository settings and do not wait for this schedule.
+#
+# - Checked once a month. Minor and patch updates of one area arrive as one pull
+#   request. A new major version gets a pull request of its own.
+# - A release is proposed only after it has been out for 7 days, so a bad or
+#   tampered release has time to be noticed.
+# - CI runs on each of these pull requests. CI does not cover retrieval quality or
+#   a run against the real model. Check those by hand before merging an update of
+#   chromadb, sentence-transformers, transformers, torch or openai.
+
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /src/backend
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(backend)"
+    groups:
+      backend-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: npm
+    directory: /src/frontend
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(frontend)"
+    groups:
+      frontend-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # The Node.js types follow the Node.js version in use (24), not the newest one.
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
+      # Tailwind 4 changes how the configuration works. Move to it on purpose.
+      - dependency-name: "tailwindcss"
+        update-types:
+          - "version-update:semver-major"
+
+  # The actions in .github/workflows are pinned to commits. This keeps the pins current.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci"
