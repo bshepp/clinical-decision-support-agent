@@ -1,0 +1,110 @@
+name: CI
+
+# The checks that are run by hand before a merge, run on every pull request:
+# the backend's offline test suite, and the frontend's type-check and build.
+#
+# Nothing here needs a secret, the model endpoint or the installed sources.
+# Each action is pinned to a commit; the comment beside it names the release.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            src/backend/requirements.txt
+            src/backend/requirements-dev.txt
+
+      # One backend test compiles the frontend's Markdown export with the frontend's own
+      # TypeScript. Without node and those packages it would be skipped, not run.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Install the frontend packages
+        working-directory: src/frontend
+        run: npm ci
+
+      # The extra index supplies the CPU-only build of torch, as the Dockerfile does.
+      - name: Install the backend packages
+        working-directory: src/backend
+        run: >
+          python -m pip install
+          --extra-index-url https://download.pytorch.org/whl/cpu
+          -r requirements-dev.txt
+
+      - name: Check for conflicting packages
+        working-directory: src/backend
+        run: python -m pip check
+
+      # The tests are offline. Blocking model downloads keeps them that way:
+      # a test that reached for a model would fail here instead of fetching it.
+      #
+      # A skipped test passes quietly, so a skip fails the job too. That way the
+      # Markdown export test cannot drop out without anyone noticing.
+      - name: Run the tests
+        working-directory: src/backend
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: |
+          set -o pipefail
+          python -m pytest tests -rs | tee pytest-output.txt
+          if tail -n 1 pytest-output.txt | grep -q "skipped"; then
+            echo "::error::A test was skipped, so it did not run. See the SKIPPED lines above."
+            exit 1
+          fi
+
+  frontend:
+    name: Frontend type-check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Install the packages
+        working-directory: src/frontend
+        run: npm ci
+
+      - name: Type-check
+        working-directory: src/frontend
+        run: npx tsc --noEmit
+
+      - name: Build
+        working-directory: src/frontend
+        run: npm run build
