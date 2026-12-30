@@ -167,31 +167,37 @@ export const PROVENANCE_LABEL: Record<Provenance, string> = {
   model_text: "mentioned in the model's text",
 };
 
-/** The one table that turns an outcome into an icon, colours and a short label. */
+/**
+ * The one table that turns an outcome into colours and a short label. `solid` is the
+ * badge, `bar` is the edge of the row the badge sits in. The page draws the icon.
+ */
 export const STATUS_STYLE: Record<
   Outcome,
-  { icon: string; label: string; color: string; bg: string; border: string }
+  { label: string; color: string; bg: string; border: string; solid: string; bar: string }
 > = {
   clear: {
-    icon: "✓",
     label: "CLEAR",
-    color: "text-green-700",
-    bg: "bg-green-50",
-    border: "border-green-300",
+    color: "text-emerald-800",
+    bg: "bg-emerald-50/60",
+    border: "border-emerald-200",
+    solid: "bg-emerald-700 text-white",
+    bar: "border-l-emerald-600",
   },
   flagged: {
-    icon: "⚠",
     label: "FLAGGED",
-    color: "text-red-700",
+    color: "text-red-800",
     bg: "bg-red-50",
-    border: "border-red-300",
+    border: "border-red-200",
+    solid: "bg-red-700 text-white",
+    bar: "border-l-red-600",
   },
   not_checked: {
-    icon: "?",
     label: "NOT CHECKED",
-    color: "text-gray-600",
-    bg: "bg-gray-100",
-    border: "border-gray-300",
+    color: "text-slate-700",
+    bg: "bg-slate-100",
+    border: "border-slate-300",
+    solid: "bg-slate-600 text-white",
+    bar: "border-l-slate-500",
   },
 };
 
