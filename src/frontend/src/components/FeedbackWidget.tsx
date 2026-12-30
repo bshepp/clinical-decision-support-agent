@@ -54,13 +54,13 @@ export function FeedbackWidget() {
   };
 
   return (
-    <div className="fixed bottom-12 right-6 z-50" ref={panelRef}>
+    <div className="fixed bottom-6 right-6 z-50" ref={panelRef}>
       {/* Feedback panel */}
       {isOpen && (
-        <div className="mb-3 w-80 bg-white rounded-xl shadow-2xl border border-gray-200 overflow-hidden animate-in">
-          <div className="bg-blue-600 px-4 py-3">
+        <div className="mb-3 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+          <div className="bg-slate-900 px-4 py-3">
             <h3 className="text-white font-semibold text-sm">Send Feedback</h3>
-            <p className="text-blue-100 text-xs mt-0.5">
+            <p className="mt-0.5 text-xs text-slate-300">
               Bugs, impressions, ideas — anything helps!
             </p>
           </div>
@@ -68,8 +68,19 @@ export function FeedbackWidget() {
           <div className="p-4 space-y-3">
             {status === "sent" ? (
               <div className="text-center py-4">
-                <div className="text-3xl mb-2">✓</div>
-                <p className="text-green-700 font-medium text-sm">Thanks for the feedback!</p>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                  className="mx-auto mb-2 h-8 w-8 text-emerald-600"
+                >
+                  <path d="M5 12.5 10 17.5 19 7" />
+                </svg>
+                <p className="text-sm font-medium text-emerald-800">Thanks for the feedback!</p>
               </div>
             ) : (
               <>
@@ -78,7 +89,7 @@ export function FeedbackWidget() {
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder="What's on your mind?"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                    className="field w-full resize-none px-3 py-2 text-sm"
                     rows={3}
                     maxLength={1000}
                     autoFocus
@@ -91,13 +102,13 @@ export function FeedbackWidget() {
                     value={contact}
                     onChange={(e) => setContact(e.target.value)}
                     placeholder="Email or Twitter (optional)"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                    className="field w-full px-3 py-2 text-sm"
                     maxLength={200}
                   />
                 </div>
 
                 {status === "error" && (
-                  <p className="text-xs text-red-600">
+                  <p className="text-xs text-red-700">
                     Failed to send — try again in a moment.
                   </p>
                 )}
@@ -105,7 +116,7 @@ export function FeedbackWidget() {
                 <button
                   onClick={handleSubmit}
                   disabled={!message.trim() || status === "sending"}
-                  className="w-full px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-colors"
+                  className="btn-primary w-full"
                 >
                   {status === "sending" ? "Sending..." : "Send Feedback"}
                 </button>
@@ -121,7 +132,7 @@ export function FeedbackWidget() {
           setIsOpen(!isOpen);
           setStatus("idle");
         }}
-        className="w-12 h-12 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-lg flex items-center justify-center transition-all hover:scale-105 active:scale-95"
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-white shadow-lg transition-all hover:scale-105 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 active:scale-95"
         title="Send feedback"
       >
         <svg

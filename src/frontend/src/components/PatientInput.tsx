@@ -62,6 +62,9 @@ interface PatientInputProps {
 
 const NO_OUTAGE = "none";
 
+const CHIP =
+  "rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-slate-900 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 disabled:opacity-50";
+
 export function PatientInput({ onSubmit, isLoading }: PatientInputProps) {
   const [text, setText] = useState("");
   const [demo, setDemo] = useState<DemoCases | null>(null);
@@ -96,93 +99,91 @@ export function PatientInput({ onSubmit, isLoading }: PatientInputProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {demo ? (
-        <div>
-          <label className="block text-sm font-medium text-gray-600 mb-2">
-            Run a bundled case:
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {demo.cases.map((c) => (
-              <button
-                key={c.case_id}
-                type="button"
-                onClick={() => runDemoCase(c)}
-                disabled={isLoading}
-                className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 transition-colors"
-              >
-                {c.title}
-              </button>
-            ))}
-          </div>
-          <div className="mt-3">
-            <label
-              htmlFor="simulate-outage"
-              className="block text-sm font-medium text-gray-600 mb-1"
-            >
-              Simulate an outage
-            </label>
-            <select
-              id="simulate-outage"
-              value={outage}
-              onChange={(e) => setOutage(e.target.value)}
-              className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md"
-            >
-              <option value={NO_OUTAGE}>none</option>
-              {demo.outages.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
+    <form onSubmit={handleSubmit} className="card divide-y divide-slate-200">
+      <div className="p-5 sm:p-6">
+        {demo ? (
+          <>
+            <p className="eyebrow mb-3">Run a bundled case</p>
+            <div className="flex flex-wrap gap-2">
+              {demo.cases.map((c) => (
+                <button
+                  key={c.case_id}
+                  type="button"
+                  onClick={() => runDemoCase(c)}
+                  disabled={isLoading}
+                  className={CHIP}
+                >
+                  {c.title}
+                </button>
               ))}
-            </select>
-          </div>
-        </div>
-      ) : (
-        <div>
-          <label className="block text-sm font-medium text-gray-600 mb-2">
-            Quick Start — Load a sample case:
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {SAMPLE_CASES.map((sample) => (
-              <button
-                key={sample.label}
-                type="button"
-                onClick={() => setText(sample.text)}
-                className="px-3 py-1.5 text-sm bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <label htmlFor="simulate-outage" className="text-sm font-medium text-slate-700">
+                Simulate an outage
+              </label>
+              <select
+                id="simulate-outage"
+                value={outage}
+                onChange={(e) => setOutage(e.target.value)}
+                className="field px-3 py-1.5 text-sm"
               >
-                {sample.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+                <option value={NO_OUTAGE}>none</option>
+                {demo.outages.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="eyebrow mb-3">Quick Start — Load a sample case</p>
+            <div className="flex flex-wrap gap-2">
+              {SAMPLE_CASES.map((sample) => (
+                <button
+                  key={sample.label}
+                  type="button"
+                  onClick={() => setText(sample.text)}
+                  className={CHIP}
+                >
+                  {sample.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
       {/* Text input */}
-      <div>
-        <label
-          htmlFor="patient-text"
-          className="block text-sm font-medium text-gray-600 mb-2"
-        >
+      <div className="p-5 sm:p-6">
+        <label htmlFor="patient-text" className="eyebrow mb-3 block">
           Patient Case Description
         </label>
         <textarea
           id="patient-text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          rows={16}
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-mono"
+          rows={14}
+          className="field w-full px-4 py-3 font-mono text-sm leading-6"
           placeholder="Enter a patient case description including demographics, chief complaint, history, medications, labs, and vitals..."
           disabled={isLoading}
         />
       </div>
 
       {/* Submit */}
-      <button
-        type="submit"
-        disabled={isLoading || !text.trim()}
-        className="w-full py-3 px-6 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
-      >
-        {isLoading ? "Running Agent Pipeline..." : "Analyze Patient Case"}
-      </button>
+      <div className="flex flex-col gap-3 rounded-b-xl bg-slate-50 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+        <p className="text-sm font-medium text-slate-600">
+          Demonstration data only. No real patient information.
+        </p>
+        <button
+          type="submit"
+          disabled={isLoading || !text.trim()}
+          className="btn-primary px-6 py-2.5"
+        >
+          {isLoading ? "Running Agent Pipeline..." : "Analyze Patient Case"}
+        </button>
+      </div>
     </form>
   );
 }

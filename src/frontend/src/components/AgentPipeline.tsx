@@ -17,37 +17,62 @@ interface AgentPipelineProps {
   isRunning: boolean;
 }
 
-const STATUS_CONFIG = {
-  pending: {
-    icon: "○",
-    color: "text-gray-400",
-    bg: "bg-gray-50",
-    border: "border-gray-200",
-  },
-  running: {
-    icon: "◉",
-    color: "text-blue-600",
-    bg: "bg-blue-50",
-    border: "border-blue-300",
-  },
-  completed: {
-    icon: "✓",
-    color: "text-green-600",
-    bg: "bg-green-50",
-    border: "border-green-300",
-  },
-  failed: {
-    icon: "✗",
-    color: "text-red-600",
-    bg: "bg-red-50",
-    border: "border-red-300",
-  },
-  skipped: {
-    icon: "–",
-    color: "text-gray-400",
-    bg: "bg-gray-50",
-    border: "border-gray-200",
-  },
+const GLYPH = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 3,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  viewBox: "0 0 24 24",
+  className: "h-3 w-3",
+};
+
+/** The marker at the left of a step: a ring, a spinner, a tick, a cross or a dash. */
+function StepMarker({ status }: { status: Step["status"] }) {
+  if (status === "running") {
+    return (
+      <span className="relative block h-5 w-5">
+        <span className="absolute inset-0 rounded-full border-2 border-blue-200" />
+        <span className="absolute inset-0 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+      </span>
+    );
+  }
+  if (status === "completed") {
+    return (
+      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white">
+        <svg {...GLYPH}>
+          <path d="M5 12.5 10 17.5 19 7" />
+        </svg>
+      </span>
+    );
+  }
+  if (status === "failed") {
+    return (
+      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white">
+        <svg {...GLYPH}>
+          <path d="M7 7l10 10M17 7 7 17" />
+        </svg>
+      </span>
+    );
+  }
+  if (status === "skipped") {
+    return (
+      <span className="flex h-5 w-5 items-center justify-center rounded-full border-2 border-slate-300 bg-white text-slate-400">
+        <svg {...GLYPH}>
+          <path d="M7 12h10" />
+        </svg>
+      </span>
+    );
+  }
+  return <span className="block h-5 w-5 rounded-full border-2 border-slate-300 bg-white" />;
+}
+
+const ROW_TONE: Record<Step["status"], string> = {
+  pending: "",
+  running: "bg-blue-50 ring-1 ring-inset ring-blue-200",
+  completed: "",
+  failed: "bg-red-50 ring-1 ring-inset ring-red-200",
+  skipped: "",
 };
 
 const STEP_MESSAGES: Record<string, string[]> = {
@@ -135,88 +160,74 @@ export function AgentPipeline({ steps, isRunning }: AgentPipelineProps) {
   };
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5">
-      <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
-        Agent Pipeline
-      </h3>
+    <div className="card p-5">
+      <h3 className="eyebrow mb-4">Agent Pipeline</h3>
 
-      <div className="space-y-1">
+      <ol>
         {steps.map((step, index) => {
-          const config = STATUS_CONFIG[step.status];
           const elapsed = step.status === "running" ? getElapsed(step.step_id) : 0;
+          const isLast = index === steps.length - 1;
           return (
-            <div key={step.step_id}>
+            <li key={step.step_id} className="relative flex gap-3 pb-1 last:pb-0">
               {/* Connector line */}
-              {index > 0 && (
-                <div className="ml-3 h-4 w-px bg-gray-200" />
+              {!isLast && (
+                <span className="absolute bottom-0 left-[9px] top-7 w-px bg-slate-200" aria-hidden />
               )}
 
-              {/* Step card */}
+              {/* Status marker */}
+              <span className="relative mt-1.5 shrink-0">
+                <StepMarker status={step.status} />
+              </span>
+
+              {/* Step info */}
               <div
-                className={`flex items-start gap-3 p-3 rounded-lg border ${config.bg} ${config.border} transition-all duration-300`}
+                className={`min-w-0 flex-1 rounded-lg px-3 py-1.5 transition-colors duration-300 ${ROW_TONE[step.status]}`}
               >
-                {/* Status icon */}
-                <div className="flex-shrink-0 mt-0.5">
-                  {step.status === "running" ? (
-                    <div className="w-5 h-5 relative">
-                      <div className="absolute inset-0 rounded-full border-2 border-blue-200" />
-                      <div className="absolute inset-0 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
-                    </div>
-                  ) : (
-                    <span className={`text-lg font-bold ${config.color}`}>
-                      {config.icon}
+                <div className="flex items-baseline justify-between gap-3">
+                  <span
+                    className={`text-sm font-medium ${
+                      step.status === "pending" || step.status === "skipped"
+                        ? "text-slate-500"
+                        : "text-slate-900"
+                    }`}
+                  >
+                    {step.step_name}
+                  </span>
+                  {step.status === "running" && elapsed > 0 && (
+                    <span className="font-mono text-xs tabular-nums text-blue-700">
+                      {formatElapsed(elapsed)}
+                    </span>
+                  )}
+                  {step.duration_ms != null && step.status !== "running" && (
+                    <span className="font-mono text-xs tabular-nums text-slate-500">
+                      {(step.duration_ms / 1000).toFixed(1)}s
                     </span>
                   )}
                 </div>
 
-                {/* Step info */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-gray-800">
-                      {step.step_name}
-                    </span>
-                    {step.status === "running" && elapsed > 0 && (
-                      <span className="text-xs font-mono text-blue-500 tabular-nums">
-                        {formatElapsed(elapsed)}
-                      </span>
-                    )}
-                    {step.duration_ms != null && step.status !== "running" && (
-                      <span className="text-xs text-gray-400">
-                        {(step.duration_ms / 1000).toFixed(1)}s
-                      </span>
-                    )}
-                  </div>
+                {step.status === "running" && (
+                  <p className="mt-1 animate-pulse text-xs text-blue-700">
+                    {getActivityMessage(step.step_id, elapsed)}
+                  </p>
+                )}
 
-                  {step.status === "running" && (
-                    <p className="text-xs text-blue-500 mt-1 animate-pulse">
-                      {getActivityMessage(step.step_id, elapsed)}
-                    </p>
-                  )}
+                {step.tool_name && step.status !== "running" && (
+                  <span className="font-mono text-xs text-slate-400">{step.tool_name}</span>
+                )}
 
-                  {step.tool_name && step.status !== "running" && (
-                    <span className="text-xs text-gray-400 font-mono">
-                      {step.tool_name}
-                    </span>
-                  )}
+                {step.output_summary && (
+                  <p className="mt-1 text-xs leading-5 text-slate-600">{step.output_summary}</p>
+                )}
 
-                  {step.output_summary && (
-                    <p className="text-xs text-gray-600 mt-1">
-                      {step.output_summary}
-                    </p>
-                  )}
-
-                  {step.error && (
-                    <p className="text-xs text-red-600 mt-1">{step.error}</p>
-                  )}
-                </div>
+                {step.error && <p className="mt-1 text-xs leading-5 text-red-700">{step.error}</p>}
               </div>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ol>
 
       {steps.length === 0 && (
-        <p className="text-sm text-gray-400 text-center py-8">
+        <p className="py-8 text-center text-sm text-slate-500">
           Pipeline will appear here once a case is submitted
         </p>
       )}

@@ -5,8 +5,23 @@ import { PatientInput, type Submission } from "@/components/PatientInput";
 import { AgentPipeline } from "@/components/AgentPipeline";
 import { InterlockReport } from "@/components/InterlockReport";
 import { FeedbackWidget } from "@/components/FeedbackWidget";
+import { WarningBanner } from "@/components/WarningBanner";
 import { useAgentWebSocket } from "@/hooks/useAgentWebSocket";
 import { reportToMarkdown } from "@/lib/reportToMarkdown";
+
+const LINK =
+  "font-medium text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900";
+
+function Spinner({ tone }: { tone: "blue" | "amber" }) {
+  const ring = tone === "amber" ? "border-amber-200" : "border-blue-200";
+  const arc = tone === "amber" ? "border-amber-500" : "border-blue-600";
+  return (
+    <div className="relative mx-auto h-10 w-10" aria-hidden>
+      <div className={`absolute inset-0 rounded-full border-4 ${ring}`} />
+      <div className={`absolute inset-0 animate-spin rounded-full border-4 ${arc} border-t-transparent`} />
+    </div>
+  );
+}
 
 export default function Home() {
   const { steps, report, isRunning, isWarmingUp, warmUpMessage, error, submitCase, reset } = useAgentWebSocket();
@@ -54,90 +69,116 @@ export default function Home() {
   }, [report]);
 
   return (
-    <main className="min-h-screen">
+    <main className="flex min-h-screen flex-col">
+      <WarningBanner />
+
       {/* Header */}
-      <header className="bg-white border-b border-gray-200 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">
-              🏥 CDS Agent
-            </h1>
-            <p className="text-sm text-gray-500">
-              Clinical Decision Support powered by MedGemma
-            </p>
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white"
+              aria-hidden
+            >
+              {/* Two links of a chain: the model proposes, a lookup releases. */}
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-6 w-6"
+              >
+                <rect x="1.5" y="7" width="12.5" height="10" rx="5" />
+                <rect x="10" y="7" width="12.5" height="10" rx="5" />
+              </svg>
+            </span>
+            <div>
+              <h1 className="text-lg font-semibold leading-tight tracking-tight text-slate-900">
+                CDS Agent
+              </h1>
+              <p className="text-sm leading-tight text-slate-500">
+                Clinical Decision Support powered by MedGemma
+              </p>
+            </div>
           </div>
-          <span className="text-xs bg-blue-100 text-blue-700 px-3 py-1 rounded-full font-medium">
+          <span className="hidden rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600 sm:inline-flex">
             HAI-DEF · Agentic Workflow
           </span>
         </div>
       </header>
 
       {/* Main content */}
-      <div className="max-w-7xl mx-auto px-6 py-8">
+      <div className="mx-auto w-full max-w-7xl flex-1 px-6 py-10">
         {!hasSubmitted ? (
           /* Input view */
-          <div className="max-w-3xl mx-auto">
-            {/* Backend availability notice */}
-            <div className="mb-6 p-4 bg-blue-50 border border-blue-200 rounded-lg text-center">
-              <p className="text-sm text-blue-800">
-                The MedGemma backend is currently paused.{" "}
-                <strong>Contact me to spin it up for a live demo.</strong>
+          <div className="mx-auto max-w-3xl">
+            <div className="mb-6">
+              <h2 className="text-3xl font-semibold tracking-tight text-slate-900">
+                Submit a Patient Case
+              </h2>
+              <p className="mt-3 text-base leading-7 text-slate-600">
+                Enter a patient case description. The agent pipeline will
+                parse, reason, check interactions, retrieve guidelines, and
+                synthesize a clinical decision support report.
               </p>
-              <div className="mt-2 flex items-center justify-center gap-4 text-sm">
+            </div>
+
+            {/* Backend availability notice */}
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
+              <p className="flex items-center gap-2.5">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" aria-hidden />
+                <span>
+                  The MedGemma backend is currently paused.{" "}
+                  <strong className="font-semibold text-slate-900">
+                    Contact me to spin it up for a live demo.
+                  </strong>
+                </span>
+              </p>
+              <div className="flex items-center gap-4">
                 <a
                   href="https://github.com/bshepp/clinical-decision-support-agent"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 font-medium underline"
+                  className={LINK}
                 >
                   GitHub Repo
                 </a>
-                <span className="text-blue-300">|</span>
                 <a
                   href="https://huggingface.co/bshepp"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 font-medium underline"
+                  className={LINK}
                 >
                   Hugging Face Profile
                 </a>
               </div>
             </div>
 
-            <div className="mb-8 text-center">
-              <h2 className="text-xl font-semibold text-gray-800 mb-2">
-                Submit a Patient Case
-              </h2>
-              <p className="text-gray-500">
-                Enter a patient case description. The agent pipeline will
-                parse, reason, check interactions, retrieve guidelines, and
-                synthesize a clinical decision support report.
-              </p>
-            </div>
             <PatientInput onSubmit={handleSubmit} isLoading={isRunning} />
           </div>
         ) : (
           /* Pipeline + Results view */
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-            {/* Agent Pipeline (left) */}
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+            {/* Agent Pipeline (left): on a wide screen it stays in view under the warning
+                bar while the report scrolls. If the window is too short for all of it, the
+                step list scrolls and the buttons under it stay in reach. */}
             <div className="lg:col-span-1">
-              <AgentPipeline steps={steps} isRunning={isRunning} />
+              <div className="lg:sticky lg:top-32 lg:flex lg:max-h-[calc(100vh-9rem)] lg:flex-col xl:top-28 xl:max-h-[calc(100vh-8rem)]">
+              <div className="lg:min-h-0 lg:overflow-y-auto lg:rounded-xl lg:[scrollbar-width:thin]">
+                <AgentPipeline steps={steps} isRunning={isRunning} />
+              </div>
 
               {/* Error display with retry/reset */}
               {error && (
-                <div className="mt-4 p-4 bg-red-50 border border-red-200 rounded-lg">
-                  <p className="text-red-700 text-sm mb-3">{error}</p>
+                <div className="mt-4 shrink-0 rounded-xl border border-red-200 bg-red-50 p-4">
+                  <p className="mb-3 text-sm text-red-800">{error}</p>
                   <div className="flex gap-2">
-                    <button
-                      onClick={handleRetry}
-                      className="px-3 py-1.5 text-xs font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors"
-                    >
+                    <button onClick={handleRetry} className="btn-danger">
                       Try Again
                     </button>
-                    <button
-                      onClick={handleNewCase}
-                      className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg transition-colors"
-                    >
+                    <button onClick={handleNewCase} className="btn-secondary">
                       New Case
                     </button>
                   </div>
@@ -146,17 +187,14 @@ export default function Home() {
 
               {/* New Case button when pipeline finished (not running, no error) */}
               {!isRunning && !error && steps.length > 0 && (
-                <div className="mt-4 flex gap-2">
-                  <button
-                    onClick={handleNewCase}
-                    className="flex-1 px-4 py-2 text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
-                  >
+                <div className="mt-4 flex shrink-0 gap-2">
+                  <button onClick={handleNewCase} className="btn-primary flex-1">
                     New Case
                   </button>
                   {report && (
                     <button
                       onClick={handleDownload}
-                      className="px-4 py-2 text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 border border-gray-300 rounded-lg transition-colors"
+                      className="btn-secondary"
                       title="Download report as Markdown"
                     >
                       Download .md
@@ -164,6 +202,7 @@ export default function Home() {
                   )}
                 </div>
               )}
+              </div>
             </div>
 
             {/* CDS Report (right) */}
@@ -171,68 +210,60 @@ export default function Home() {
               {report ? (
                 <InterlockReport report={report} />
               ) : isWarmingUp ? (
-                <div className="flex items-center justify-center h-64">
-                  <div className="text-center max-w-lg">
-                    <div className="relative mx-auto mb-5 w-14 h-14">
-                      <div className="absolute inset-0 rounded-full border-4 border-amber-200" />
-                      <div className="absolute inset-0 rounded-full border-4 border-amber-500 border-t-transparent animate-spin" />
-                      <div className="absolute inset-0 flex items-center justify-center text-xl text-amber-600">
-                        &#9881;
-                      </div>
+                <div className="card flex min-h-64 items-center justify-center p-8">
+                  <div className="max-w-lg text-center">
+                    <div className="mb-5">
+                      <Spinner tone="amber" />
                     </div>
-                    <p className="font-semibold text-amber-700 text-lg">
+                    <p className="text-lg font-semibold text-slate-900">
                       MedGemma 27B is Loading
                     </p>
-                    <p className="text-sm text-amber-600 mt-1">
+                    <p className="mt-1 text-sm font-medium text-amber-700">
                       {warmUpMessage || "Waiting for MedGemma endpoint..."}
                     </p>
-                    <p className="text-sm text-gray-500 mt-3 leading-relaxed">
+                    <p className="mt-4 text-sm leading-relaxed text-slate-600">
                       This is a 27-billion parameter medical AI model running on
                       dedicated GPUs. It scales to zero when inactive to save costs,
                       so it needs <strong>3-5 minutes</strong> to load on first visit.
                     </p>
-                    <p className="text-sm text-gray-500 mt-2 leading-relaxed">
+                    <p className="mt-2 text-sm leading-relaxed text-slate-600">
                       Please wait — the analysis will start automatically once the model is ready.
                     </p>
-                    <p className="text-xs text-gray-400 mt-4 italic">
+                    <p className="mt-4 text-xs leading-relaxed text-slate-500">
                       While you wait: this pipeline will parse the patient case, generate
                       a differential diagnosis, look up drug interactions and allergies in the installed sources, retrieve clinical guidelines, and detect care gaps.
                     </p>
                   </div>
                 </div>
               ) : isRunning ? (
-                <div className="flex items-center justify-center h-64 text-gray-400">
+                <div className="card flex min-h-64 items-center justify-center p-8">
                   <div className="text-center">
-                    <div className="animate-spin w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full mx-auto mb-4" />
-                    <p className="text-gray-600 font-medium">Agent pipeline running...</p>
-                    <p className="text-sm text-gray-400 mt-1">
+                    <div className="mb-4">
+                      <Spinner tone="blue" />
+                    </div>
+                    <p className="font-semibold text-slate-900">Agent pipeline running...</p>
+                    <p className="mt-1 text-sm text-slate-600">
                       Watch the steps on the left — the report will appear here when done.
                     </p>
-                    <p className="text-xs text-gray-400 mt-3">
-                      Full analysis typically takes 2–4 minutes across 6 steps.
+                    <p className="mt-3 text-xs text-slate-500">
+                      Full analysis typically takes 2–4 minutes across 7 steps.
                     </p>
                   </div>
                 </div>
               ) : error && steps.length === 0 ? (
                 /* Full-screen error when nothing has even started (e.g. WS connection failed) */
-                <div className="flex items-center justify-center h-64">
-                  <div className="text-center max-w-sm">
-                    <div className="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
-                      <span className="text-red-500 text-xl">!</span>
+                <div className="card flex min-h-64 items-center justify-center p-8">
+                  <div className="max-w-sm text-center">
+                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-red-100">
+                      <span className="text-xl font-bold text-red-600">!</span>
                     </div>
-                    <p className="font-medium text-gray-800 mb-1">Connection Failed</p>
-                    <p className="text-sm text-gray-500 mb-4">{error}</p>
-                    <div className="flex gap-2 justify-center">
-                      <button
-                        onClick={handleRetry}
-                        className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
-                      >
+                    <p className="mb-1 font-semibold text-slate-900">Connection Failed</p>
+                    <p className="mb-4 text-sm text-slate-600">{error}</p>
+                    <div className="flex justify-center gap-2">
+                      <button onClick={handleRetry} className="btn-primary">
                         Try Again
                       </button>
-                      <button
-                        onClick={handleNewCase}
-                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg transition-colors"
-                      >
+                      <button onClick={handleNewCase} className="btn-secondary">
                         New Case
                       </button>
                     </div>
@@ -247,16 +278,19 @@ export default function Home() {
       {/* Feedback widget */}
       <FeedbackWidget />
 
-      {/* Disclaimer footer */}
-      <footer className="fixed bottom-0 left-0 right-0 bg-amber-50 border-t border-amber-200 px-6 py-2">
-        <p className="text-center text-xs text-amber-700">
-          ⚠️ AI-generated clinical decision support — for demonstration purposes
-          only. Does not replace professional medical judgment.
-        </p>
-        <p className="text-center text-xs text-amber-600 mt-1">
-          🔒 Privacy: No patient data is stored. Case data is processed in-memory only and
-          discarded after your session. Text is sent to a hosted LLM endpoint for processing.
-        </p>
+      {/* Footer: the short disclaimer and the privacy note */}
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="mx-auto max-w-7xl px-6 py-6 text-xs leading-5 text-slate-500">
+          <p>
+            <span className="font-semibold text-slate-700">Not for clinical use.</span>{" "}
+            AI-generated clinical decision support — for demonstration purposes
+            only. Does not replace professional medical judgment.
+          </p>
+          <p className="mt-1">
+            Privacy: No patient data is stored. Case data is processed in-memory only and
+            discarded after your session. Text is sent to a hosted LLM endpoint for processing.
+          </p>
+        </div>
       </footer>
     </main>
   );
