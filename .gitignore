@@ -35,6 +35,7 @@ desktop.ini
 node_modules/
 .next/
 out/
+*.tsbuildinfo
 
 # Test outputs
 results.json
