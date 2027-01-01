@@ -22,14 +22,14 @@ structured clinical decision support report — all in seconds.
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                    FRONTEND (Next.js 16 + React)                │
-│  PatientInput.tsx  │  AgentPipeline.tsx  │  CDSReport.tsx       │
+│  PatientInput.tsx  │  AgentPipeline.tsx  │  InterlockReport.tsx │
 │  3 sample cases    │  Real-time step viz │  Full report render  │
 └──────────────────────────┬──────────────────────────────────────┘
                            │ REST API (port 3000 → proxy)
                            │ WebSocket (direct to backend)
 ┌──────────────────────────▼──────────────────────────────────────┐
 │                  BACKEND (FastAPI + Python 3.13)                 │
-│  Port 8000 (default) / 8002 (dev)                               │
+│  Port 8002                                                      │
 │                                                                  │
 │  ┌────────────────────────────────────────────────────────────────────┐  │
 │  │            ORCHESTRATOR (orchestrator.py, ~300 lines)              │  │
@@ -205,8 +205,10 @@ All pipeline data is strongly typed via Pydantic models in `schemas.py` (~280 li
 | Component | Role |
 |-----------|------|
 | `PatientInput.tsx` | Text area for patient case + 3 pre-loaded sample cases (chest pain, DKA, pediatric fever) |
-| `AgentPipeline.tsx` | Visualizes the 6-step pipeline in real time — shows status (pending / running / complete / error) for each step as WebSocket messages arrive |
-| `CDSReport.tsx` | Renders the final CDS report: patient summary, differentials, drug warnings, **conflicts & gaps** (prominently styled), guidelines, next steps |
+| `AgentPipeline.tsx` | Visualizes the 7-step pipeline in real time — shows status (pending / running / complete / error) for each step as WebSocket messages arrive |
+| `InterlockReport.tsx` | Renders the report that code assembles: checks first (held, then released), then guideline quotes, then the model's opinion in a separate box marked as not verified |
+| `WarningBanner.tsx` | The red "not for clinical use" warning, first on the page; from tablet width up it stays at the top while scrolling |
+| `FeedbackWidget.tsx` | Sends user feedback to `POST /api/feedback` |
 
 ### Communication
 

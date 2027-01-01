@@ -16,7 +16,7 @@ Thank you for your interest in contributing to the Clinical Decision Support Age
 cd src/backend
 python -m venv venv
 venv\Scripts\activate        # Windows
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # requirements.txt plus pytest
 copy .env.template .env      # Add your Google AI Studio key
 
 # Frontend
@@ -28,6 +28,9 @@ npm install
 
 ```bash
 cd src/backend
+
+# Offline unit tests (no server, network or model needed)
+python -m pytest tests
 
 # RAG quality (no server needed)
 python test_rag_quality.py --rebuild --verbose

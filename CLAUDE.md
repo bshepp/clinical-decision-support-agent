@@ -67,7 +67,7 @@ medgemma_impact_challenge/
 │       └── interlock/         <- proof suite: lying model, broken sources, fault matrix
 └── src/frontend/              <- Next.js 16 + React 19 + TypeScript
     └── src/
-        ├── components/        <- PatientInput, AgentPipeline, CDSReport
+        ├── components/        <- PatientInput, AgentPipeline, InterlockReport, WarningBanner, FeedbackWidget
         └── hooks/             <- WebSocket state management
 ```
 

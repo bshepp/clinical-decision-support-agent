@@ -347,7 +347,7 @@ medgemma_impact_challenge/
 │   │       └── api/                   # REST + WebSocket + demo + feedback endpoints (FHIR and CDS Hooks switched off)
 │   └── frontend/                      # Next.js 16 + React 19 + TypeScript
 │       └── src/
-│           ├── components/            # PatientInput, AgentPipeline, CDSReport
+│           ├── components/            # PatientInput, AgentPipeline, InterlockReport, WarningBanner, FeedbackWidget
 │           └── hooks/                 # WebSocket state management
 └── Dockerfile                         # HuggingFace Spaces deployment
 ```
@@ -427,7 +427,8 @@ python -m validation.run_validation --rag-quality          # RAG retrieval IR me
 python -m validation.run_validation --ddi-eval             # DDI accuracy + dead-source safety regression
 python -m validation.run_validation --safety               # Red-team eval (needs LLM endpoint)
 
-# Offline unit/eval test suite (pytest)
+# Offline unit/eval test suite (pytest and its plugin are in requirements-dev.txt)
+pip install -r requirements-dev.txt
 python -m pytest tests/
 ```
 
