@@ -211,7 +211,7 @@ All pipeline data is strongly typed via Pydantic models in `schemas.py` (~280 li
 ### Communication
 
 - **REST API:** `POST /api/cases/submit` (submit case), `GET /api/cases/{id}` (poll results)
-- **WebSocket:** `ws://localhost:8000/ws/agent` — receives `AgentStep` messages as each pipeline step starts/completes
+- **WebSocket:** `ws://localhost:8002/ws/agent` — receives `AgentStep` messages as each pipeline step starts/completes
 - **Proxy:** `next.config.js` proxies `/api/` requests to the backend
 
 ---
