@@ -95,7 +95,7 @@ Produced by `validation/eval_rag.py` (`python -m validation.run_validation --rag
 ```bash
 # Start the backend first
 cd src/backend
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
 
 # In another terminal
 cd src/backend

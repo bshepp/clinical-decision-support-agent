@@ -382,7 +382,7 @@ copy .env.template .env        # Windows (or: cp .env.template .env)
 # For Google AI Studio: set MEDGEMMA_API_KEY to your Google AI Studio key
 
 # Start the backend
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8002
 ```
 
 ### Frontend Setup
@@ -476,7 +476,7 @@ In addition to the REST/WebSocket API, the backend ships, switched off and not u
 ### Submit a Case (REST)
 
 ```bash
-curl -X POST http://localhost:8000/api/cases/submit \
+curl -X POST http://localhost:8002/api/cases/submit \
   -H "Content-Type: application/json" \
   -d '{
     "patient_text": "62yo male with crushing chest pain radiating to left arm...",

@@ -6,7 +6,7 @@ import sys
 
 async def main():
     case_id = sys.argv[1] if len(sys.argv) > 1 else "55a04557"
-    r = await httpx.AsyncClient(timeout=30).get(f"http://localhost:8000/api/cases/{case_id}")
+    r = await httpx.AsyncClient(timeout=30).get(f"http://localhost:8002/api/cases/{case_id}")
     d = r.json()
     steps = d.get("state", {}).get("steps", [])
     for s in steps:
