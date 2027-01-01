@@ -24,6 +24,10 @@ router = APIRouter()
 _cases: Dict[str, Orchestrator] = {}
 _case_timestamps: Dict[str, float] = {}
 
+# Pipelines still running. The event loop holds only weak references to tasks, so one
+# that nothing else refers to can be garbage-collected before it finishes.
+_running: set[asyncio.Task] = set()
+
 
 def _evict_expired_cases() -> None:
     """Remove cases older than TTL (only enforced when privacy_mode=True)."""
@@ -58,11 +62,13 @@ async def submit_case(case: CaseSubmission):
     async def _run_pipeline():
         async for _step in orchestrator.run(case):
             pass  # Steps are tracked in orchestrator state
-        # Once run() creates state, store the orchestrator under the real case_id
-        if orchestrator.state:
-            _cases[orchestrator.state.case_id] = orchestrator
+        # The case is stored once, below, with its timestamp. Storing it again here
+        # would bring back a case that privacy mode had already dropped, and with no
+        # timestamp it would never be dropped again.
 
-    asyncio.create_task(_run_pipeline())
+    task = asyncio.create_task(_run_pipeline())
+    _running.add(task)
+    task.add_done_callback(_running.discard)
 
     # Wait briefly for the orchestrator to initialise its state
     await asyncio.sleep(0.15)
