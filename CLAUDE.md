@@ -20,6 +20,8 @@
 | [docs/architecture.md](docs/architecture.md) | System architecture and design decisions |
 | [docs/test_results.md](docs/test_results.md) | Detailed test results and benchmarks |
 | [docs/deploy_medgemma_hf.md](docs/deploy_medgemma_hf.md) | MedGemma HF Endpoint deployment guide |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: offline backend tests, frontend type-check and build |
+| [.github/dependabot.yml](.github/dependabot.yml) | Monthly update pull requests for the backend, the frontend and the CI actions |
 
 ---
 
@@ -80,3 +82,5 @@ medgemma_impact_challenge/
 - **Error handling:** Degrade to `not_checked`, never to a clean-looking result. Return partial results rather than crashing
 - **Model-facing types:** carry no status, receipt or source fields; the report is assembled by code
 - **No framework dependencies:** Custom orchestrator, no LangChain/LlamaIndex
+- **Checks before a merge:** CI runs `pytest tests` and the frontend's `npx tsc --noEmit` and `npm run build` on every pull request. Merge only when it passes. A skipped test fails the run
+- **Frontend look:** No emoji; icons are inline SVGs. The red safety warning (`WarningBanner`) stays first on the page

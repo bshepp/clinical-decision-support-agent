@@ -148,6 +148,8 @@ $env:NEXT_PUBLIC_WS_URL = "ws://localhost:8002/ws/agent"; npm run dev
 
 The frontend has no ESLint set up; its checks are `npx tsc --noEmit` and `npm run build`.
 
+GitHub Actions runs the offline suite and both frontend checks on every pull request and every push to `master` (`.github/workflows/ci.yml`). A skipped test fails the run. It needs no secret, no model endpoint and no installed sources. Dependabot opens update pull requests once a month (`.github/dependabot.yml`). CI does not cover retrieval quality or a run against the real model, so check those by hand before merging an update of chromadb, sentence-transformers, transformers, torch or openai.
+
 ### Switched off
 
 FHIR, CDS Hooks and MCP are switched off. A guard at the top of `app/api/fhir.py`, `app/tools/cds_hooks.py` and `app/mcp_server.py` refuses the import; `app/tools/fhir_adapter.py` has no guard but is unused while they are off. They are not reworked for the interlock.
@@ -293,6 +295,9 @@ medgemma_impact_challenge/
 ├── README.md
 ├── CLAUDE.md                          # AI assistant context
 ├── DEVELOPMENT_LOG.md                 # Build history & decisions
+├── .github/
+│   ├── workflows/ci.yml               # CI: backend tests, frontend type-check and build
+│   └── dependabot.yml                 # Monthly update pull requests
 ├── docs/
 │   ├── architecture.md                # System architecture & design
 │   ├── test_results.md                # Test results & benchmarks
@@ -447,6 +452,7 @@ python -m pytest tests/
 | Drug Data | DDInter 2.0 (interaction table, downloaded at setup), NLM RxNav (drug names, exact or normalized match with `search=2`, never approximate search), NLM RxClass (drug classes for allergy matching) | Lock pass: interaction and allergy checks on every proposed medication. The NLM RxNav pairwise *interaction* API was retired in January 2024 and is not used |
 | Validation | Pydantic | Structured output validation across all pipeline steps |
 | External Validation | MedQA, MTSamples, PMC Case Reports | Diagnostic accuracy & parse quality benchmarking |
+| CI | GitHub Actions, Dependabot | Offline tests, type-check and build on every pull request; monthly dependency updates |
 
 ---
 

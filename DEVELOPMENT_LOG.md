@@ -223,32 +223,35 @@ During review, identified that the system's "confidence" was just the LLM pickin
 
 ## Dependency Inventory
 
+The pinned versions live in `src/backend/requirements.txt` and `src/frontend/package.json`. Dependabot proposes updates every month (see the entry for 2026-12-27 to 2027-01-01), so a list of exact versions here would go stale. The tables say what each package is for.
+
 ### Python Backend (`requirements.txt`)
 
-| Package | Version | Purpose |
-|---------|---------|---------|
-| fastapi | 0.115.0 | Web framework |
-| uvicorn | 0.30.6 | ASGI server |
-| openai | 1.51.0 | LLM API client (OpenAI-compatible) |
-| chromadb | 0.5.7 | Vector database for RAG |
-| sentence-transformers | 3.1.1 | Embedding model |
-| httpx | 0.27.2 | Async HTTP client (API calls) |
-| torch | 2.4.1 | PyTorch (sentence-transformers dependency) |
-| transformers | 4.45.0 | HuggingFace transformers |
-| pydantic-settings | 2.5.2 | Settings management |
-| pydantic | 2.9.2 | Data validation |
-| websockets | 13.1 | WebSocket support |
-| python-dotenv | 1.0.1 | .env file loading |
-| numpy | 1.26.4 | Numerical computing |
+| Package | Purpose |
+|---------|---------|
+| fastapi | Web framework |
+| uvicorn | ASGI server |
+| websockets | WebSocket support |
+| pydantic-settings | Settings management (brings in pydantic, which the data models use) |
+| python-dotenv | .env file loading |
+| openai | LLM API client (OpenAI-compatible) |
+| httpx | Async HTTP client (API calls) |
+| chromadb | Vector database for RAG |
+| sentence-transformers | Embedding model |
+| transformers | HuggingFace transformers |
+| torch | PyTorch (sentence-transformers dependency; Docker and CI take the CPU-only build) |
+| python-multipart | FastAPI's form parser |
+
+`requirements-dev.txt` adds pytest and pytest-asyncio for the offline test suite.
 
 ### Frontend (`package.json`)
 
 | Package | Purpose |
 |---------|---------|
-| next 14.x | React framework |
-| react 18.x | UI library |
-| typescript | Type safety |
-| tailwindcss | Styling |
+| next 16.x | React framework |
+| react 19.x | UI library |
+| typescript 7.x | Type safety |
+| tailwindcss 3.x | Styling |
 
 ---
 
@@ -464,3 +467,63 @@ A focused hardening pass across the agentic safety core, the PHI/feedback surfac
 - Expanded the offline test suite under `src/backend/tests/` from ~32 to ~60 tests (pytest).
 
 > New real result (2026-05-29): RAG retrieval quality (local ChromaDB, all-MiniLM-L6-v2, 12 gold query→guideline judgments, k=5): recall@5 = 1.00, nDCG@5 = 0.969, MRR = 0.958, precision@5 = 0.20, no-relevant-returned rate = 0.00. See `docs/test_results.md`.
+
+---
+
+## 2026-12-12: Key interlock
+
+The report the model used to write was replaced by a report that code assembles. The model proposes. A proposed medication is released only when its lookups come back clear. If a lookup flags it or cannot be done, it is held.
+
+- **Design and plan:** `docs/superpowers/plans/2026-11-30-key-interlock.md`.
+- **Locks (`app/interlock/`):** lock types with fixed wording, a deterministic text scan for drug names and allergies, and the interaction, allergy and quote locks. A lock never reads "clear" without its lookup.
+- **Sources (`app/sources/`):** a DDInter interaction index built by a setup script, an NLM RxNav drug directory with a disk cache, the guideline corpus as a quote source, and a registry.
+- **Pipeline:** seven steps. Synthesis writes the model's opinion only. The last step, `final_checks`, runs every lock on the final text, and a default-deny assembler builds the report.
+- **Proof suite (`tests/interlock/`):** a lying model, a canary, a schema walk, broken sources and a fault matrix.
+- **Demo mode:** bundled scripted cases that need no model endpoint, with a switch that simulates a source outage.
+- **Frontend:** the interlocked report view, a Markdown export and a demo case picker.
+- **Switched off:** FHIR, CDS Hooks and the MCP server ship switched off.
+
+The README section "Key interlock" says what this proves and what it does not. Sections of this log and of the other docs written before this date describe the earlier six-step pipeline.
+
+---
+
+## 2026-12-27 to 2027-01-01: Dependencies, CI, hosted sources and a new page
+
+**Dependencies (pull request #3)**
+- Frontend: Next.js 14 to 16 and React 18 to 19.
+- Backend: `requirements.txt` became the one list of versions, and every pin moved to a current release (among them openai 1.51 to 3.76, chromadb 0.5.7 to 1.5.9, transformers 4.45 to 5.27 and torch 2.4 to 2.16). The Dockerfile installs from it.
+- The image moved to Python 3.13 and Node.js 24, with the CPU-only build of torch.
+- GitHub's dependency alerts went to zero. Eight chromadb alerts were dismissed as not applicable: they concern the chromadb server, and this project uses chromadb only as an embedded client.
+
+**Docker health check (#4)**
+- The health check asked for a route that does not exist. It now asks for `/api/health/config`.
+
+**Sources for a hosted demo (#5)**
+- DDInter data is non-commercial. It is never committed and never built into an image.
+- `app/sources/archive.py` packs the installed sources into one file. A hosted container installs them from a private address when it starts.
+- The download is https only, checked against a pinned sha256, limited to an allow-list of file names, and never overwrites a file. On any failure the medication checks read "not checked".
+- Settings: `SOURCES_ARCHIVE_URL`, `SOURCES_ARCHIVE_SHA256` and `SOURCES_ARCHIVE_TOKEN`.
+
+**Continuous integration (#6)**
+- `.github/workflows/ci.yml` runs on every pull request and every push to `master`: the offline backend tests on Python 3.13, and the frontend type-check and build on Node.js 24.
+- Model downloads are blocked during the tests. A skipped test fails the run.
+- It needs no secret, no model endpoint and no installed sources.
+- The offline suite stands at 542 tests.
+
+**Page redesign (#7)**
+- The safety warning is a full-width red bar at the top of the page, headed "NOT FOR CLINICAL USE". From tablet width up it stays in view while the page scrolls.
+- No emoji. Icons are inline SVGs. Surfaces are neutral, and colour is kept for status.
+- The report is restyled only. Its wording and order are unchanged.
+
+**Dependabot (#8 to #11)**
+- Security-fix pull requests are switched on. `.github/dependabot.yml` adds monthly update pull requests for the backend, the frontend and the CI actions, with a 7-day wait on new releases.
+- Its first two updates are merged: TypeScript 5.9 to 7.1 and tailwind-merge 2 to 3. TypeScript 7 removed the `es5` target, so `tsconfig.json` now says `ES2017`.
+- `clsx` and `tailwind-merge` were then removed. Nothing imported them.
+
+**Checked against the real model**
+- One run on 2026-12-29 against the MedGemma endpoint. The bundled warfarin case completed all seven steps in 243 seconds, and all three of the model's proposals were held on listed interactions.
+- Every other check that week used demo mode or the offline tests.
+
+**Not done yet**
+- The Hugging Face Space still runs the February 2026 version. None of the above is deployed there.
+- The results sections of the README and `docs/test_results.md`, and `space/README.md`, still describe the six-step pipeline and its accuracy figures. The 2026-05-29 entry already marks those figures as inflated.

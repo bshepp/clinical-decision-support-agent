@@ -45,6 +45,13 @@ We will acknowledge receipt within 48 hours and aim to provide a fix or mitigati
 - Never commit `.env` or any file containing API keys or tokens
 - The `.env.template` file shows required variables without actual values
 
+### Dependencies
+
+- Dependabot alerts and security-fix pull requests are switched on for this repository
+- Dependabot also proposes version updates once a month for the backend, the frontend and the CI actions (`.github/dependabot.yml`)
+- GitHub secret scanning and push protection are switched on
+- CI runs on each of those pull requests. It does not cover retrieval quality or a run against the real model
+
 ### LLM-Specific Risks
 
 - **Prompt injection:** The system processes untrusted user input (patient text) that is sent to the LLM. Adversarial inputs could potentially manipulate LLM behavior.
