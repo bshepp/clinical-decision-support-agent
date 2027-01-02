@@ -508,7 +508,7 @@ The README section "Key interlock" says what this proves and what it does not. S
 - `.github/workflows/ci.yml` runs on every pull request and every push to `master`: the offline backend tests on Python 3.13, and the frontend type-check and build on Node.js 24.
 - Model downloads are blocked during the tests. A skipped test fails the run.
 - It needs no secret, no model endpoint and no installed sources.
-- The offline suite stands at 542 tests.
+- The offline suite stood at 542 tests at that point.
 
 **Page redesign (#7)**
 - The safety warning is a full-width red bar at the top of the page, headed "NOT FOR CLINICAL USE". From tablet width up it stays in view while the page scrolls.
@@ -519,6 +519,13 @@ The README section "Key interlock" says what this proves and what it does not. S
 - Security-fix pull requests are switched on. `.github/dependabot.yml` adds monthly update pull requests for the backend, the frontend and the CI actions, with a 7-day wait on new releases.
 - Its first two updates are merged: TypeScript 5.9 to 7.1 and tailwind-merge 2 to 3. TypeScript 7 removed the `es5` target, so `tsconfig.json` now says `ES2017`.
 - `clsx` and `tailwind-merge` were then removed. Nothing imported them.
+
+**Audit fixes (#13)**
+- In privacy mode, a case that had been dropped for its age could come back when its run finished. It came back with no timestamp, so it stayed in memory until a restart. A case is now stored once, with its timestamp (`app/api/cases.py`).
+- The pipeline task is kept referenced until it finishes, so it cannot be garbage-collected part-way.
+- `tests/test_case_retention.py` covers both. The offline suite is at 545 tests.
+- The docs give the backend port as 8002 everywhere and name the frontend components that exist.
+- `tsconfig.tsbuildinfo` is no longer tracked.
 
 **Checked against the real model**
 - One run on 2026-12-29 against the MedGemma endpoint. The bundled warfarin case completed all seven steps in 243 seconds, and all three of the model's proposals were held on listed interactions.
