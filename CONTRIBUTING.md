@@ -57,6 +57,8 @@ python -m validation.run_validation --medqa --max-cases 5
 3. Ensure existing tests still pass
 4. Submit a pull request with a description of what changed and why
 
+Every pull request runs CI (`.github/workflows/ci.yml`): the offline backend tests, and the frontend type-check and build. A skipped test fails the run. Merge only when CI passes.
+
 ### Areas Where Contributions Are Welcome
 
 - **Clinical guidelines** — Adding new guidelines to `app/data/clinical_guidelines.json` (must cite authoritative sources: ACC/AHA, ADA, IDSA, etc.)
@@ -69,6 +71,7 @@ python -m validation.run_validation --medqa --max-cases 5
 
 - **Python:** Standard library conventions, type hints where practical, Pydantic models for data structures
 - **TypeScript/React:** Functional components, hooks, Tailwind CSS utility classes
+- **UI:** No emoji. Icons are inline SVGs. The red safety warning stays first on the page
 - **Commits:** Descriptive messages with a prefix (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`)
 
 ## Important Notes
